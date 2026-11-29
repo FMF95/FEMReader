@@ -42,14 +42,14 @@ Opciones comunes:
 
 ```python
 import ctypes
-from ctypes import Structure, c_char_p, c_uint8
+from ctypes import Structure, c_char_p, c_uint8, c_void_p
 from pathlib import Path
 
 
 class FemreaderResult(Structure):
     _fields_ = [
-        ("json", c_char_p),
-        ("error", c_char_p),
+        ("json", c_void_p),
+        ("error", c_void_p),
     ]
 
 
@@ -62,7 +62,7 @@ class FemReaderClient:
         self._dll.femreader_read_models.restype = FemreaderResult
 
         # Firma: femreader_free_string(char* ptr)
-        self._dll.femreader_free_string.argtypes = [c_char_p]
+        self._dll.femreader_free_string.argtypes = [c_void_p]
         self._dll.femreader_free_string.restype = None
 
     def read_models(self, input_dir: str, pretty: bool = True, delete_cache: bool = False) -> str:
@@ -75,16 +75,13 @@ class FemReaderClient:
 
         try:
             if result.error:
-                message = ctypes.cast(result.error, c_char_p).value
-                raise RuntimeError((message or b"Unknown FEMReader error").decode("utf-8", errors="replace"))
+                message = ctypes.string_at(result.error)
+                raise RuntimeError(message.decode("utf-8", errors="replace"))
 
             if not result.json:
                 raise RuntimeError("FEMReader returned no output.")
 
-            json_text = ctypes.cast(result.json, c_char_p).value
-            if json_text is None:
-                raise RuntimeError("Invalid UTF-8 output from FEMReader.")
-
+            json_text = ctypes.string_at(result.json)
             return json_text.decode("utf-8", errors="strict")
 
         finally:
