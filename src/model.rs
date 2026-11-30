@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 // JSON contract version. Bump this when output schema changes (keys, structure, semantics).
-pub const SCHEMA_VERSION: &str = "1.1.0";
+pub const SCHEMA_VERSION: &str = "2.0.0";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SolverKind {

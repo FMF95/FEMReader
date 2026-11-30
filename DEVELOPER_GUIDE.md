@@ -55,6 +55,7 @@ La meta es poder ampliar reglas de parsing/solver y salidas sin duplicar lógica
 
 - La versión del contrato JSON se define en un único punto: `model::SCHEMA_VERSION`.
 - Si cambia el contrato (keys/estructura/semántica), se debe actualizar `SCHEMA_VERSION`.
+- Desde `2.0.0`, las secciones de entidades indexables se serializan como objetos keyed por `id`; `card_counts` usa `card_name` como clave. Las colecciones cuyo orden importa siguen siendo listas.
 - `serializer.rs` incluye un test de guardia de contrato para forzar revisión explícita cuando se modifican aspectos críticos del esquema.
 
 ### Puntos de entrada de lectura de archivos
@@ -132,6 +133,7 @@ Cada item parseado (`Comment`, `Text` o `Card`) incluye:
 
 Resumen por archivo (`optistruct_file_summaries`):
 
+- El objeto se indexa por `id` (igual a `file_id`) y conserva ambos campos.
 - `total_non_empty_lines`
 - `covered_non_empty_lines`
 - `line_coverage_ok`
@@ -140,11 +142,11 @@ Resumen por archivo (`optistruct_file_summaries`):
 - `hypermesh_comment_items`
 - `text_items`
 - `card_items`
-- `card_counts` (conteo por nombre de tarjeta)
+- `card_counts` (objeto `card_name: count`)
 
 Resumen por modelo (`optistruct_model_summaries`):
 
-- mismos indicadores agregados a nivel modelo (`total_*`, `line_coverage_ok`, `card_counts`).
+- objeto indexado por `id` (igual a `model_id`) y conserva ambos campos; mismos indicadores agregados a nivel modelo (`total_*`, `line_coverage_ok`, `card_counts`).
 
 Campos HyperMesh parseados:
 

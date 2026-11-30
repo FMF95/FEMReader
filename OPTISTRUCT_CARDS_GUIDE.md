@@ -112,3 +112,4 @@ Además de `optistruct_items`, se genera `optistruct_file_summaries` con:
 Esto permite construir resúmenes por modelo (por ejemplo, total de `CQUAD4` o total de comentarios) sumando los archivos de ese modelo.
 
 También se expone `optistruct_model_summaries` con los mismos conteos agregados por modelo.
+En el JSON, ambos resúmenes se indexan por `id` y `card_counts` es un objeto cuyas claves son los nombres de tarjeta.

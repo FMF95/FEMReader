@@ -27,7 +27,8 @@ impl Serializer for JsonSerializer {
 
 // Contract marker used by tests to force an explicit schema-version review when JSON shape changes.
 #[cfg(test)]
-const SCHEMA_CONTRACT_MARKER: &str = "card-text-key:text|begin-bulk:no-fields|enddata:no-fields|model-summaries:yes|items-array:ordered";
+const SCHEMA_CONTRACT_MARKER: &str =
+    "card-text-key:text|begin-bulk:no-fields|enddata:no-fields|id-keyed-objects|card-counts:object";
 
 #[cfg(test)]
 fn schema_contract_marker() -> &'static str {
@@ -48,26 +49,31 @@ fn serialize_compact(content: &ModelContent) -> String {
     out.push_str("\"json_guide\":");
     out.push_str(&serialize_json_guide_compact());
     out.push(',');
-    out.push_str("\"directories\":[");
+    out.push_str("\"directories\":{");
     for (i, dir) in content.directories.iter().enumerate() {
         if i > 0 {
             out.push(',');
         }
         out.push_str(&format!(
-            "{{\"id\":\"{}\",\"name\":\"{}\",\"path\":\"{}\"}}",
+            "\"{}\":{{\"id\":\"{}\",\"name\":\"{}\",\"path\":\"{}\"}}",
+            escape(&dir.id),
             escape(&dir.id),
             escape(&dir.name),
             escape(&dir.path.display().to_string())
         ));
     }
-    out.push_str("],\"files\":[");
+    out.push_str("},\"files\":{");
     for (i, file) in content.files.iter().enumerate() {
         if i > 0 {
             out.push(',');
         }
-        out.push_str(&serialize_file_compact(file));
+        out.push_str(&format!(
+            "\"{}\":{}",
+            escape(&file.id),
+            serialize_file_compact(file)
+        ));
     }
-    out.push_str("],\"dependencies\":[");
+    out.push_str("},\"dependencies\":[");
     for (i, dep) in content.dependencies.iter().enumerate() {
         if i > 0 {
             out.push(',');
@@ -81,36 +87,60 @@ fn serialize_compact(content: &ModelContent) -> String {
         }
         out.push_str(&format!("\"{}\"", escape(unresolved)));
     }
-    out.push_str("],\"optistruct_items\":[");
+    out.push_str("],\"optistruct_items\":{");
     for (i, item) in content.optistruct_items.iter().enumerate() {
         if i > 0 {
             out.push(',');
         }
-        out.push_str(&serialize_optistruct_item_compact(item));
+        out.push_str(&format!(
+            "\"{}\":{}",
+            escape(optistruct_item_id(item)),
+            serialize_optistruct_item_compact(item)
+        ));
     }
-    out.push_str("],\"optistruct_file_summaries\":[");
+    out.push_str("},\"optistruct_file_summaries\":{");
     for (i, summary) in content.optistruct_file_summaries.iter().enumerate() {
         if i > 0 {
             out.push(',');
         }
-        out.push_str(&serialize_optistruct_file_summary_compact(summary));
+        out.push_str(&format!(
+            "\"{}\":{}",
+            escape(&summary.file_id),
+            serialize_optistruct_file_summary_compact(summary)
+        ));
     }
-    out.push_str("],\"optistruct_model_summaries\":[");
+    out.push_str("},\"optistruct_model_summaries\":{");
     for (i, summary) in content.optistruct_model_summaries.iter().enumerate() {
         if i > 0 {
             out.push(',');
         }
-        out.push_str(&serialize_optistruct_model_summary_compact(summary));
+        out.push_str(&format!(
+            "\"{}\":{}",
+            escape(&summary.model_id),
+            serialize_optistruct_model_summary_compact(summary)
+        ));
     }
-    out.push_str("],\"models\":[");
+    out.push_str("},\"models\":{");
     for (i, model) in content.models.iter().enumerate() {
         if i > 0 {
             out.push(',');
         }
-        out.push_str(&serialize_model_compact(model));
+        out.push_str(&format!(
+            "\"{}\":{}",
+            escape(&model.id),
+            serialize_model_compact(model)
+        ));
     }
-    out.push_str("]}");
+    out.push_str("}}");
     out
+}
+
+fn optistruct_item_id(item: &OptiStructItem) -> &str {
+    match item {
+        OptiStructItem::Comment(comment) => &comment.id,
+        OptiStructItem::Text(text) => &text.id,
+        OptiStructItem::Card(card) => &card.id,
+    }
 }
 
 fn serialize_optistruct_item_compact(item: &OptiStructItem) -> String {
@@ -178,7 +208,8 @@ fn serialize_optistruct_text_compact(text: &OptiStructTextItem) -> String {
 
 fn serialize_optistruct_file_summary_compact(summary: &OptiStructFileSummary) -> String {
     format!(
-        "{{\"file_id\":\"{}\",\"file_name\":\"{}\",\"file_path\":\"{}\",\"total_non_empty_lines\":{},\"covered_non_empty_lines\":{},\"line_coverage_ok\":{},\"total_items\":{},\"comment_items\":{},\"hypermesh_comment_items\":{},\"text_items\":{},\"card_items\":{},\"card_counts\":{}}}",
+        "{{\"id\":\"{}\",\"file_id\":\"{}\",\"file_name\":\"{}\",\"file_path\":\"{}\",\"total_non_empty_lines\":{},\"covered_non_empty_lines\":{},\"line_coverage_ok\":{},\"total_items\":{},\"comment_items\":{},\"hypermesh_comment_items\":{},\"text_items\":{},\"card_items\":{},\"card_counts\":{}}}",
+        escape(&summary.file_id),
         escape(&summary.file_id),
         escape(&summary.file_name),
         escape(&summary.file_path.display().to_string()),
@@ -199,24 +230,21 @@ fn serialize_optistruct_file_summary_compact(summary: &OptiStructFileSummary) ->
 }
 
 fn serialize_optistruct_card_counts(values: &[OptiStructCardCount]) -> String {
-    let mut out = String::from("[");
+    let mut out = String::from("{");
     for (index, entry) in values.iter().enumerate() {
         if index > 0 {
             out.push(',');
         }
-        out.push_str(&format!(
-            "{{\"card_name\":\"{}\",\"count\":{}}}",
-            escape(&entry.card_name),
-            entry.count
-        ));
+        out.push_str(&format!("\"{}\":{}", escape(&entry.card_name), entry.count));
     }
-    out.push(']');
+    out.push('}');
     out
 }
 
 fn serialize_optistruct_model_summary_compact(summary: &OptiStructModelSummary) -> String {
     format!(
-        "{{\"model_id\":\"{}\",\"model_name\":\"{}\",\"total_non_empty_lines\":{},\"covered_non_empty_lines\":{},\"line_coverage_ok\":{},\"total_items\":{},\"comment_items\":{},\"hypermesh_comment_items\":{},\"text_items\":{},\"card_items\":{},\"card_counts\":{}}}",
+        "{{\"id\":\"{}\",\"model_id\":\"{}\",\"model_name\":\"{}\",\"total_non_empty_lines\":{},\"covered_non_empty_lines\":{},\"line_coverage_ok\":{},\"total_items\":{},\"comment_items\":{},\"hypermesh_comment_items\":{},\"text_items\":{},\"card_items\":{},\"card_counts\":{}}}",
+        escape(&summary.model_id),
         escape(&summary.model_id),
         escape(&summary.model_name),
         summary.total_non_empty_lines,
@@ -320,7 +348,8 @@ fn serialize_json_guide_compact() -> String {
     "{\
 \"notes\":[\
 \"json_guide es una ayuda de lectura para ubicar secciones del JSON\",\
-\"optistruct_items se mantiene como lista para preservar orden de lectura; el id permite indexación externa\",\
+\"directories, files, optistruct_items, optistruct_file_summaries, optistruct_model_summaries y models son objetos indexados por id\",\
+\"optistruct_file_summaries y optistruct_model_summaries conservan el campo id; card_counts es un objeto indexado por card_name\",\
 \"optistruct_items contiene el contenido leído de cada archivo (Comment/Text/Card)\",\
 \"optistruct_file_summaries resume conteos por archivo\",\
 \"optistruct_model_summaries resume conteos agregados por modelo\"\
@@ -725,9 +754,9 @@ mod tests {
         serialize_optistruct_item_compact,
     };
     use crate::model::{
-        BeginBulkCard, Model, ModelContent, OptiStructCardCount, OptiStructCardItem,
-        OptiStructCardKind, OptiStructFileSummary, OptiStructItem, OptiStructLocation,
-        OptiStructModelSummary, SCHEMA_VERSION, SolverKind,
+        BeginBulkCard, DirectoryNode, FileCategory, FileNode, Model, ModelContent,
+        OptiStructCardCount, OptiStructCardItem, OptiStructCardKind, OptiStructFileSummary,
+        OptiStructItem, OptiStructLocation, OptiStructModelSummary, SCHEMA_VERSION, SolverKind,
     };
     use std::path::PathBuf;
 
@@ -760,8 +789,22 @@ mod tests {
         ModelContent {
             schema_version: SCHEMA_VERSION.to_string(),
             root_directory: PathBuf::from("C:\\models"),
-            directories: Vec::new(),
-            files: Vec::new(),
+            directories: vec![DirectoryNode {
+                id: "dir-1".to_string(),
+                name: "models".to_string(),
+                path: PathBuf::from("C:\\models"),
+            }],
+            files: vec![FileNode {
+                id: "file-1".to_string(),
+                name: "main.fem".to_string(),
+                path: PathBuf::from("main.fem"),
+                extension: Some("fem".to_string()),
+                size: 10,
+                modified_unix_secs: 1,
+                changed_since_last_scan: false,
+                category: FileCategory::Model,
+                solver_hint: SolverKind::OptiStruct,
+            }],
             dependencies: Vec::new(),
             unresolved_references: Vec::new(),
             optistruct_items: vec![OptiStructItem::Card(OptiStructCardItem {
@@ -825,6 +868,24 @@ mod tests {
         assert!(json.contains("\"fields\":[]"));
         assert!(!json.contains("\"raw_text\""));
         assert!(!json.contains("\"kind\":"));
+    }
+
+    #[test]
+    fn schema_v2_collections_are_indexed_by_id_and_card_counts_by_name() {
+        let json = serialize_compact(&sample_content());
+
+        assert!(json.contains("\"directories\":{\"dir-1\":{\"id\":\"dir-1\""));
+        assert!(json.contains("\"files\":{\"file-1\":{\"id\":\"file-1\""));
+        assert!(json.contains("\"optistruct_items\":{\"item-1\":{\"id\":\"item-1\""));
+        assert!(json.contains(
+            "\"optistruct_file_summaries\":{\"file-1\":{\"id\":\"file-1\",\"file_id\":\"file-1\""
+        ));
+        assert!(json.contains(
+            "\"optistruct_model_summaries\":{\"model-1\":{\"id\":\"model-1\",\"model_id\":\"model-1\""
+        ));
+        assert!(json.contains("\"card_counts\":{\"BEGIN BULK\":1}"));
+        assert!(json.contains("\"models\":{\"model-1\":{\"id\":\"model-1\""));
+        assert!(json.contains("\"schema_version\":\"2.0.0\""));
     }
 
     #[test]
@@ -898,7 +959,7 @@ mod tests {
 
     #[test]
     fn schema_version_is_reviewed_with_contract_marker() {
-        let approved_versions = [("1.1.0", SCHEMA_CONTRACT_MARKER)];
+        let approved_versions = [("2.0.0", SCHEMA_CONTRACT_MARKER)];
         assert!(
             approved_versions
                 .iter()
