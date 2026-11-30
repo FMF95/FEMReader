@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 // JSON contract version. Bump this when output schema changes (keys, structure, semantics).
-pub const SCHEMA_VERSION: &str = "2.0.0";
+pub const SCHEMA_VERSION: &str = "2.0.1";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SolverKind {
@@ -42,6 +42,13 @@ pub struct DependencyEdge {
     pub id: String,
     pub from_file_id: String,
     pub to_file_id: String,
+    pub reference: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct UnresolvedReference {
+    pub id: String,
+    pub file_id: String,
     pub reference: String,
 }
 
@@ -381,7 +388,7 @@ pub struct ModelContent {
     pub directories: Vec<DirectoryNode>,
     pub files: Vec<FileNode>,
     pub dependencies: Vec<DependencyEdge>,
-    pub unresolved_references: Vec<String>,
+    pub unresolved_references: Vec<UnresolvedReference>,
     pub optistruct_items: Vec<OptiStructItem>,
     pub optistruct_file_summaries: Vec<OptiStructFileSummary>,
     pub optistruct_model_summaries: Vec<OptiStructModelSummary>,

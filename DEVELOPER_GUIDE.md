@@ -55,7 +55,7 @@ La meta es poder ampliar reglas de parsing/solver y salidas sin duplicar lógica
 
 - La versión del contrato JSON se define en un único punto: `model::SCHEMA_VERSION`.
 - Si cambia el contrato (keys/estructura/semántica), se debe actualizar `SCHEMA_VERSION`.
-- Desde `2.0.0`, las secciones de entidades indexables se serializan como objetos keyed por `id`; `card_counts` usa `card_name` como clave. Las colecciones cuyo orden importa siguen siendo listas.
+- Desde `2.0.0`, las secciones de entidades indexables se serializan como objetos keyed por `id`; `card_counts` usa `card_name` como clave. Las referencias sin resolver incluyen `id`, `file_id` y `reference`. Las colecciones cuyo orden importa siguen siendo listas.
 - `serializer.rs` incluye un test de guardia de contrato para forzar revisión explícita cuando se modifican aspectos críticos del esquema.
 
 ### Puntos de entrada de lectura de archivos

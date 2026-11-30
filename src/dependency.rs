@@ -1,6 +1,7 @@
 use crate::ids::stable_id;
 use crate::model::{
     DependencyEdge, FileCategory, FileNode, OptiStructFileSummary, OptiStructItem, SolverKind,
+    UnresolvedReference,
 };
 use crate::optistruct;
 use crate::scanner::ScanResult;
@@ -13,7 +14,7 @@ use std::path::{Path, PathBuf};
 pub struct DependencyGraph {
     pub files: Vec<FileNode>,
     pub edges: Vec<DependencyEdge>,
-    pub unresolved_references: Vec<String>,
+    pub unresolved_references: Vec<UnresolvedReference>,
     pub optistruct_items: Vec<OptiStructItem>,
     pub optistruct_file_summaries: Vec<OptiStructFileSummary>,
 }
@@ -107,7 +108,9 @@ impl DependencyResolver for DefaultDependencyResolver {
                 optistruct_items.extend(file_items);
             }
 
-            for reference in adapter.extract_references(&content) {
+            for (reference_index, reference) in
+                adapter.extract_references(&content).into_iter().enumerate()
+            {
                 let target = resolve_reference_path(&file.path, &reference);
                 if let Some(target_id) = by_path.get(&target) {
                     let edge_source = format!(
@@ -124,7 +127,12 @@ impl DependencyResolver for DefaultDependencyResolver {
                         reference,
                     });
                 } else {
-                    unresolved_references.push(format!("{} -> {}", file.path.display(), reference));
+                    let id_source = format!("{}|{}|{}", file.id, reference, reference_index + 1);
+                    unresolved_references.push(UnresolvedReference {
+                        id: stable_id("unresolved", &id_source),
+                        file_id: file.id.clone(),
+                        reference,
+                    });
                 }
             }
         }

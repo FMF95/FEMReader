@@ -725,7 +725,10 @@ impl eframe::App for FemReaderGuiApp {
                             .max_height(200.0)
                             .show(ui, |ui| {
                                 for unresolved in &content.unresolved_references {
-                                    ui.label(unresolved);
+                                    let source = Self::file_by_id(content, &unresolved.file_id)
+                                        .map(|file| display_path_for_gui(&file.path))
+                                        .unwrap_or_else(|| unresolved.file_id.clone());
+                                    ui.label(format!("{source} -> {}", unresolved.reference));
                                 }
                             });
                     });

@@ -5,7 +5,7 @@ use crate::model::{
     MomentCard, OptiStructCardCount, OptiStructCardItem, OptiStructCardKind, OptiStructCommentItem,
     OptiStructCommentKind, OptiStructFileSummary, OptiStructItem, OptiStructLocation,
     OptiStructModelSummary, OptiStructTextItem, PbushCard, PshellCard, Rbe2Card, Rbe3Card,
-    SolverKind, UnknownCard,
+    SolverKind, UnknownCard, UnresolvedReference,
 };
 
 pub trait Serializer {
@@ -27,8 +27,10 @@ impl Serializer for JsonSerializer {
 
 // Contract marker used by tests to force an explicit schema-version review when JSON shape changes.
 #[cfg(test)]
-const SCHEMA_CONTRACT_MARKER: &str =
-    "card-text-key:text|begin-bulk:no-fields|enddata:no-fields|id-keyed-objects|card-counts:object";
+const SCHEMA_CONTRACT_MARKER: &str = concat!(
+    "card-text-key:text|begin-bulk:no-fields|enddata:no-fields|id-keyed-objects|",
+    "card-counts:object|unresolved-reference-entities"
+);
 
 #[cfg(test)]
 fn schema_contract_marker() -> &'static str {
@@ -73,21 +75,29 @@ fn serialize_compact(content: &ModelContent) -> String {
             serialize_file_compact(file)
         ));
     }
-    out.push_str("},\"dependencies\":[");
+    out.push_str("},\"dependencies\":{");
     for (i, dep) in content.dependencies.iter().enumerate() {
         if i > 0 {
             out.push(',');
         }
-        out.push_str(&serialize_dep_compact(dep));
+        out.push_str(&format!(
+            "\"{}\":{}",
+            escape(&dep.id),
+            serialize_dep_compact(dep)
+        ));
     }
-    out.push_str("],\"unresolved_references\":[");
+    out.push_str("},\"unresolved_references\":{");
     for (i, unresolved) in content.unresolved_references.iter().enumerate() {
         if i > 0 {
             out.push(',');
         }
-        out.push_str(&format!("\"{}\"", escape(unresolved)));
+        out.push_str(&format!(
+            "\"{}\":{}",
+            escape(&unresolved.id),
+            serialize_unresolved_reference_compact(unresolved)
+        ));
     }
-    out.push_str("],\"optistruct_items\":{");
+    out.push_str("},\"optistruct_items\":{");
     for (i, item) in content.optistruct_items.iter().enumerate() {
         if i > 0 {
             out.push(',');
@@ -348,8 +358,9 @@ fn serialize_json_guide_compact() -> String {
     "{\
 \"notes\":[\
 \"json_guide es una ayuda de lectura para ubicar secciones del JSON\",\
-\"directories, files, optistruct_items, optistruct_file_summaries, optistruct_model_summaries y models son objetos indexados por id\",\
+\"directories, files, dependencies, unresolved_references, optistruct_items, optistruct_file_summaries, optistruct_model_summaries y models son objetos indexados por id\",\
 \"optistruct_file_summaries y optistruct_model_summaries conservan el campo id; card_counts es un objeto indexado por card_name\",\
+\"unresolved_references contiene objetos con id, file_id y reference\",\
 \"optistruct_items contiene el contenido leído de cada archivo (Comment/Text/Card)\",\
 \"optistruct_file_summaries resume conteos por archivo\",\
 \"optistruct_model_summaries resume conteos agregados por modelo\"\
@@ -640,6 +651,15 @@ fn serialize_dep_compact(dep: &DependencyEdge) -> String {
     )
 }
 
+fn serialize_unresolved_reference_compact(reference: &UnresolvedReference) -> String {
+    format!(
+        "{{\"id\":\"{}\",\"file_id\":\"{}\",\"reference\":\"{}\"}}",
+        escape(&reference.id),
+        escape(&reference.file_id),
+        escape(&reference.reference)
+    )
+}
+
 fn serialize_model_compact(model: &Model) -> String {
     let mut out = String::new();
     out.push_str(&format!(
@@ -754,9 +774,10 @@ mod tests {
         serialize_optistruct_item_compact,
     };
     use crate::model::{
-        BeginBulkCard, DirectoryNode, FileCategory, FileNode, Model, ModelContent,
+        BeginBulkCard, DependencyEdge, DirectoryNode, FileCategory, FileNode, Model, ModelContent,
         OptiStructCardCount, OptiStructCardItem, OptiStructCardKind, OptiStructFileSummary,
         OptiStructItem, OptiStructLocation, OptiStructModelSummary, SCHEMA_VERSION, SolverKind,
+        UnresolvedReference,
     };
     use std::path::PathBuf;
 
@@ -805,8 +826,17 @@ mod tests {
                 category: FileCategory::Model,
                 solver_hint: SolverKind::OptiStruct,
             }],
-            dependencies: Vec::new(),
-            unresolved_references: Vec::new(),
+            dependencies: vec![DependencyEdge {
+                id: "dep-1".to_string(),
+                from_file_id: "file-1".to_string(),
+                to_file_id: "file-2".to_string(),
+                reference: "submodel.fem".to_string(),
+            }],
+            unresolved_references: vec![UnresolvedReference {
+                id: "unresolved-1".to_string(),
+                file_id: "file-1".to_string(),
+                reference: "missing.fem".to_string(),
+            }],
             optistruct_items: vec![OptiStructItem::Card(OptiStructCardItem {
                 id: "item-1".to_string(),
                 location: location.clone(),
@@ -871,11 +901,15 @@ mod tests {
     }
 
     #[test]
-    fn schema_v2_collections_are_indexed_by_id_and_card_counts_by_name() {
+    fn schema_v2_1_collections_are_indexed_by_id_and_card_counts_by_name() {
         let json = serialize_compact(&sample_content());
 
         assert!(json.contains("\"directories\":{\"dir-1\":{\"id\":\"dir-1\""));
         assert!(json.contains("\"files\":{\"file-1\":{\"id\":\"file-1\""));
+        assert!(json.contains("\"dependencies\":{\"dep-1\":{\"id\":\"dep-1\""));
+        assert!(json.contains(
+            "\"unresolved_references\":{\"unresolved-1\":{\"id\":\"unresolved-1\",\"file_id\":\"file-1\",\"reference\":\"missing.fem\"}"
+        ));
         assert!(json.contains("\"optistruct_items\":{\"item-1\":{\"id\":\"item-1\""));
         assert!(json.contains(
             "\"optistruct_file_summaries\":{\"file-1\":{\"id\":\"file-1\",\"file_id\":\"file-1\""
@@ -885,7 +919,7 @@ mod tests {
         ));
         assert!(json.contains("\"card_counts\":{\"BEGIN BULK\":1}"));
         assert!(json.contains("\"models\":{\"model-1\":{\"id\":\"model-1\""));
-        assert!(json.contains("\"schema_version\":\"2.0.0\""));
+        assert!(json.contains("\"schema_version\":\"2.0.1\""));
     }
 
     #[test]
@@ -959,7 +993,7 @@ mod tests {
 
     #[test]
     fn schema_version_is_reviewed_with_contract_marker() {
-        let approved_versions = [("2.0.0", SCHEMA_CONTRACT_MARKER)];
+        let approved_versions = [("2.0.1", SCHEMA_CONTRACT_MARKER)];
         assert!(
             approved_versions
                 .iter()

@@ -107,10 +107,11 @@ La salida serializada incluye:
 
 Notas:
 
-- Esquema versión `2.0.0`.
-- `directories`, `files`, `optistruct_items`, `optistruct_file_summaries`, `optistruct_model_summaries` y `models` son objetos cuyas claves son el `id` del elemento; cada elemento conserva también su campo `id`.
+- Esquema versión `2.0.1`.
+- `directories`, `files`, `dependencies`, `unresolved_references`, `optistruct_items`, `optistruct_file_summaries`, `optistruct_model_summaries` y `models` son objetos cuyas claves son el `id` del elemento; cada elemento conserva también su campo `id`.
 - Los resúmenes OptiStruct mantienen además `file_id` o `model_id`; `card_counts` es un objeto con el nombre de tarjeta como clave y el conteo como valor.
-- `dependencies`, `unresolved_references` y los campos ordenados (como `file_ids` y `fields`) se mantienen como listas.
+- Cada referencia sin resolver incluye `file_id` y `reference` además de su `id`.
+- Los campos cuyo orden importa (como `file_ids` y `fields`) se mantienen como listas.
 - `id` y `file_id` contienen IDs únicos (no rutas).
 - `path` y `file_path` mantienen la ruta completa.
 - Los IDs únicos se serializan como hash estable (sin prefijos tipo `file_`, `model_`, etc.).

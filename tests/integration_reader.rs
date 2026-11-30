@@ -10,6 +10,7 @@ use femreader::pipeline::ReaderPipeline;
 use femreader::scanner::{DefaultFileSystemScanner, FileSystemScanner};
 use femreader::serializer::JsonSerializer;
 use femreader::solver::{AbaqusAdapter, NastranAdapter, OptiStructAdapter, SolverAdapter};
+use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -230,7 +231,7 @@ fn differentiates_model_and_non_model_files_and_relates_only_model_files() {
 
     fs::write(
         &main_model,
-        "INCLUDE \"submodel\"\nINCLUDE \"notes.txt\"\nGRID    1       0       0.0     0.0     0.0\n",
+        "INCLUDE \"submodel\"\nINCLUDE \"notes.txt\"\nINCLUDE \"other-notes.txt\"\nGRID    1       0       0.0     0.0     0.0\n",
     )
     .expect("write main model");
     fs::write(
@@ -295,8 +296,15 @@ fn differentiates_model_and_non_model_files_and_relates_only_model_files() {
         content
             .unresolved_references
             .iter()
-            .any(|item| item.contains("notes.txt"))
+            .any(|item| item.reference.contains("notes.txt") && !item.id.is_empty())
     );
+    assert_eq!(content.unresolved_references.len(), 2);
+    let unresolved_ids: HashSet<_> = content
+        .unresolved_references
+        .iter()
+        .map(|reference| reference.id.as_str())
+        .collect();
+    assert_eq!(unresolved_ids.len(), content.unresolved_references.len());
 
     fs::remove_dir_all(&root).expect("cleanup temp root");
 }
