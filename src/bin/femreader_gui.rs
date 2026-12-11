@@ -151,13 +151,15 @@ impl FemReaderGuiApp {
                     .count();
                 let non_model_files = content.files.len().saturating_sub(model_files);
                 let optistruct_items = content.optistruct_items.len();
+                let optistruct_collectors = content.optistruct_collectors.len();
                 self.status_message = format!(
-                    "Cargado: {} modelos, {} archivos de modelo, {} archivos no modelo, {} dependencias, {} items OptiStruct.",
+                    "Cargado: {} modelos, {} archivos de modelo, {} archivos no modelo, {} dependencias, {} items OptiStruct y {} collectors.",
                     content.models.len(),
                     model_files,
                     non_model_files,
                     content.dependencies.len(),
-                    optistruct_items
+                    optistruct_items,
+                    optistruct_collectors
                 );
                 self.selected_model_index = if content.models.is_empty() {
                     None
@@ -237,6 +239,10 @@ impl FemReaderGuiApp {
             );
         });
 
+        full_width_collapsing(ui, "Collectors OptiStruct", |ui| {
+            Self::render_optistruct_collectors(ui, content, model);
+        });
+
         full_width_collapsing(ui, "Resumen OptiStruct del modelo", |ui| {
             Self::render_optistruct_model_summary(ui, content, model);
         });
@@ -312,43 +318,52 @@ impl FemReaderGuiApp {
                     for item in items {
                         match item {
                             OptiStructItem::Comment(comment) => {
-                                let prefix = aligned_prefix_cell(
-                                    &visual_item_prefix(item),
-                                    visual_prefix_width,
-                                );
-                                let label = build_highlighted_collapsing_label(
-                                    ui,
-                                    &prefix,
-                                    &visual_line_with_fixed_width(
-                                        first_visual_line(&comment.text),
-                                        text_column_width,
-                                    ),
-                                    highlighter,
-                                    background,
-                                );
-                                full_width_collapsing(ui, label, |ui| {
-                                    ui.label(format!("ID: {}", comment.id));
-                                    render_highlighted_text_block(
+                                for (line_offset, line) in comment.text.lines().enumerate() {
+                                    let line_number = comment.location.start_line + line_offset;
+                                    let prefix = aligned_prefix_cell(
+                                        &format!("L{} [Comment]", line_number),
+                                        visual_prefix_width,
+                                    );
+                                    let label = build_highlighted_collapsing_label(
                                         ui,
-                                        "Texto:",
-                                        &comment.text,
+                                        &prefix,
+                                        &visual_line_with_fixed_width(line, text_column_width),
                                         highlighter,
                                         background,
-                                        text_column_width,
                                     );
-                                    ui.label(format!(
-                                        "Path: {}",
-                                        display_path_for_gui(&comment.location.file_path)
-                                    ));
-                                    ui.label(format!("File ID: {}", comment.location.file_id));
-                                    ui.label(format!("Ordinal: {}", comment.location.ordinal));
-                                    if let OptiStructCommentKind::HyperMeshComment {
-                                        fields, ..
-                                    } = &comment.kind
-                                    {
-                                        render_hypermesh_fields(ui, fields);
-                                    }
-                                });
+                                    full_width_collapsing(ui, label, |ui| {
+                                        ui.label(format!("ID: {}", comment.id));
+                                        render_highlighted_text_block(
+                                            ui,
+                                            "Texto:",
+                                            line,
+                                            highlighter,
+                                            background,
+                                            text_column_width,
+                                        );
+                                        if line_offset == 0 {
+                                            ui.label(format!(
+                                                "Path: {}",
+                                                display_path_for_gui(&comment.location.file_path)
+                                            ));
+                                            ui.label(format!(
+                                                "File ID: {}",
+                                                comment.location.file_id
+                                            ));
+                                            ui.label(format!(
+                                                "Ordinal: {}",
+                                                comment.location.ordinal
+                                            ));
+                                            if let OptiStructCommentKind::HyperMeshComment {
+                                                fields,
+                                                ..
+                                            } = &comment.kind
+                                            {
+                                                render_hypermesh_fields(ui, fields);
+                                            }
+                                        }
+                                    });
+                                }
                             }
                             OptiStructItem::Text(text) => {
                                 let prefix = aligned_prefix_cell(
@@ -426,6 +441,58 @@ impl FemReaderGuiApp {
                     }
                 });
             });
+        }
+    }
+
+    fn render_optistruct_collectors(ui: &mut egui::Ui, content: &ModelContent, model: &Model) {
+        let collectors = content
+            .optistruct_collectors
+            .iter()
+            .filter(|collector| collector.model_id == model.id)
+            .collect::<Vec<_>>();
+        if collectors.is_empty() {
+            ui.label("No hay collectors OptiStruct para este modelo.");
+            return;
+        }
+
+        for collector in collectors {
+            full_width_collapsing(
+                ui,
+                format!(
+                    "{}: {} (ID {})",
+                    collector.collector_type, collector.name, collector.collector_id
+                ),
+                |ui| {
+                    ui.label(format!("ID interno: {}", collector.id));
+                    ui.label(format!("Modelo: {}", collector.model_id));
+                    ui.label(format!(
+                        "Definido en: {}:{}",
+                        display_path_for_gui(&collector.file_path),
+                        collector.line_definition
+                    ));
+                    ui.label(format!("Líneas HMMOVE: {:?}", collector.line_instance));
+                    ui.label(format!(
+                        "Líneas de población: {:?}",
+                        collector.line_population
+                    ));
+                    ui.label(format!("Ítems asociados: {}", collector.item_ids.len()));
+                    for item_id in &collector.item_ids {
+                        let card = content.optistruct_items.iter().find_map(|item| match item {
+                            OptiStructItem::Card(card) if card.id == *item_id => Some(card),
+                            _ => None,
+                        });
+                        if let Some(card) = card {
+                            let element_id = card.fields.get(1).map(String::as_str).unwrap_or("?");
+                            ui.label(format!(
+                                "{} {} (ítem {})",
+                                card.card_name, element_id, item_id
+                            ));
+                        } else {
+                            ui.label(item_id);
+                        }
+                    }
+                },
+            );
         }
     }
 

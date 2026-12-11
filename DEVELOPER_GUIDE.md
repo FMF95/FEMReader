@@ -47,6 +47,7 @@ La meta es poder ampliar reglas de parsing/solver y salidas sin duplicar lógica
 3. **Assembler** (`DefaultModelAssembler`) detecta raíces del grafo y arma modelos solo con archivos `Model`.
    - genera IDs únicos para `Model.id` (hash estable sin prefijos visibles).
    - agrega resumen OptiStruct por modelo (`optistruct_model_summaries`) a partir de los resúmenes por archivo.
+   - agrupa definiciones `$HMNAME COMP` con las referencias `$HMMOVE` en `optistruct_collectors`.
 4. **Serializer** (`JsonSerializer`) genera JSON de salida.
 
 `ReaderPipeline` encapsula este flujo para reutilizarlo desde CLI y GUI.

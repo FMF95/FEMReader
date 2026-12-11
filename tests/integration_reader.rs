@@ -339,11 +339,14 @@ fn parses_optistruct_cards_with_positions_and_comments() {
 BEGIN BULK
 $HMNAME COMP 1\"COMPONENT_1\" MAIN
 $HMMOVE        1
-$              1THRU          98     100      99
+$            200THRU         200     100
 GRID    100     0       1.0     2.0     3.0
+PSHELL  200     1       0.1
 CQUAD4  200     10      1       2       3       4
 CTRIA3  201     20      1       3       4
 FORCE   1       100     0       500.0   1.0     0.0     0.0
+$HMMOVE        1
+$            200      THRU    201
 MOMENT  2       100     0       300.0   0.0     1.0     0.0
 INCLUDE \"submodel.fem\" $ inline include
 ENDDATA
@@ -414,13 +417,52 @@ ENDDATA
                     && hmmove.raw_fields
                         == vec![
                             "1".to_string(),
-                            "1THRU".to_string(),
-                            "98".to_string(),
+                            "200THRU".to_string(),
+                            "200".to_string(),
                             "100".to_string(),
-                            "99".to_string()
                         ]
             )
     )));
+    assert!(
+        !main_items
+            .iter()
+            .any(|item| matches!(item, OptiStructItem::Card(card) if card.card_name == "HMMOVE"))
+    );
+    let component = content
+        .optistruct_collectors
+        .iter()
+        .find(|collector| collector.model_id == content.models[0].id)
+        .expect("component collector should be grouped");
+    assert_eq!(component.collector_type, "COMP");
+    assert_eq!(component.collector_id, "1");
+    assert_eq!(component.name, "COMPONENT_1");
+    assert_eq!(component.line_definition, 2);
+    assert_eq!(component.line_instance, vec![3, 10]);
+    assert_eq!(component.line_population, vec![4, 11]);
+    let member_ids = component
+        .item_ids
+        .iter()
+        .filter_map(|item_id| {
+            main_items.iter().find_map(|item| match item {
+                OptiStructItem::Card(card) if card.id == *item_id => {
+                    card.fields.get(1).and_then(|id| id.parse::<i64>().ok())
+                }
+                _ => None,
+            })
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(member_ids, vec![200, 201]);
+    let member_card_names = component
+        .item_ids
+        .iter()
+        .filter_map(|item_id| {
+            main_items.iter().find_map(|item| match item {
+                OptiStructItem::Card(card) if card.id == *item_id => Some(card.card_name.as_str()),
+                _ => None,
+            })
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(member_card_names, vec!["CQUAD4", "CTRIA3"]);
     assert!(main_items.iter().any(|item| {
         matches!(
             item,
@@ -497,7 +539,7 @@ ENDDATA
         })
         .expect("include card should exist");
 
-    assert_eq!(include_card.0.location.start_line, 10);
+    assert_eq!(include_card.0.location.start_line, 13);
     assert_eq!(include_card.1.target, "submodel.fem");
 
     assert!(
@@ -511,9 +553,9 @@ ENDDATA
         .iter()
         .find(|summary| summary.file_id == main_id)
         .expect("main file summary should exist");
-    assert_eq!(main_summary.card_items, 8);
-    assert_eq!(main_summary.comment_items, 3);
-    assert_eq!(main_summary.hypermesh_comment_items, 2);
+    assert_eq!(main_summary.card_items, 9);
+    assert_eq!(main_summary.comment_items, 4);
+    assert_eq!(main_summary.hypermesh_comment_items, 3);
     assert_eq!(main_summary.text_items, 0);
     assert!(main_summary.line_coverage_ok);
     assert!(
@@ -522,12 +564,18 @@ ENDDATA
             .iter()
             .any(|entry| entry.card_name == "CQUAD4" && entry.count == 1)
     );
+    assert!(
+        main_summary
+            .card_counts
+            .iter()
+            .all(|entry| entry.card_name != "HMMOVE")
+    );
     let model_summary = content
         .optistruct_model_summaries
         .iter()
         .find(|summary| summary.model_id == content.models[0].id)
         .expect("model summary should exist");
-    assert!(model_summary.card_items >= 8);
+    assert!(model_summary.card_items >= 9);
     assert!(model_summary.line_coverage_ok);
 
     fs::remove_dir_all(&root).expect("cleanup temp root");

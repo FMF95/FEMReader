@@ -101,14 +101,16 @@ La salida serializada incluye:
 - `dependencies`
 - `unresolved_references`
 - `optistruct_items`
+- `optistruct_collectors`
 - `optistruct_file_summaries`
 - `optistruct_model_summaries`
 - `models`
 
 Notas:
 
-- Esquema versión `2.0.1`.
-- `directories`, `files`, `dependencies`, `unresolved_references`, `optistruct_items`, `optistruct_file_summaries`, `optistruct_model_summaries` y `models` son objetos cuyas claves son el `id` del elemento; cada elemento conserva también su campo `id`.
+- Esquema versión `2.0.4`.
+- `directories`, `files`, `dependencies`, `unresolved_references`, `optistruct_items`, `optistruct_collectors`, `optistruct_file_summaries`, `optistruct_model_summaries` y `models` son objetos cuyas claves son el `id` del elemento; cada elemento conserva también su campo `id`.
+- `optistruct_collectors` contiene collectors `COMP`, agrupados por modelo. `collector_id` es el ID de HyperMesh; `line_definition` señala el `$HMNAME`, `line_instance` los `$HMMOVE` y `line_population` las líneas donde se enumeran los IDs/rangos de sus elementos, e `item_ids` referencia las tarjetas miembro.
 - Los resúmenes OptiStruct mantienen además `file_id` o `model_id`; `card_counts` es un objeto con el nombre de tarjeta como clave y el conteo como valor.
 - Cada referencia sin resolver incluye `file_id` y `reference` además de su `id`.
 - Los campos cuyo orden importa (como `file_ids` y `fields`) se mantienen como listas.

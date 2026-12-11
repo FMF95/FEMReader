@@ -65,7 +65,7 @@ pub fn parse_file_items(file_id: &str, file_path: &Path, content: &str) -> Vec<O
                 );
                 items.push(OptiStructItem::Comment(OptiStructCommentItem {
                     id: item_id,
-                    location,
+                    location: location.clone(),
                     kind,
                     text,
                 }));
@@ -127,6 +127,25 @@ pub fn parse_file_items(file_id: &str, file_path: &Path, content: &str) -> Vec<O
     }
 
     items
+}
+
+pub(crate) fn hmmove_element_fields_with_lines(
+    text: &str,
+    start_line: usize,
+) -> Vec<(String, usize)> {
+    let mut fields_with_lines = Vec::new();
+
+    for (line_offset, line) in text.lines().enumerate() {
+        let tokens = tokenize_hypermesh_fields(&normalize_comment_for_tokenization(line));
+        for (field_index, field) in tokens.into_iter().enumerate() {
+            if line_offset == 0 && field_index < 2 {
+                continue;
+            }
+            fields_with_lines.push((field, start_line + line_offset));
+        }
+    }
+
+    fields_with_lines
 }
 
 pub fn summarize_file_items(

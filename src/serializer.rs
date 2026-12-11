@@ -2,10 +2,10 @@ use crate::model::{
     BeginBulkCard, CbushCard, Cquad4Card, Ctria3Card, DependencyEdge, EndDataCard, FileCategory,
     FileNode, ForceCard, GridCard, HMDPrpCommentFields, HMMoveCommentFields, HMNameCommentFields,
     HWColorCommentFields, HyperMeshCommentFields, IncludeCard, Mat1Card, Model, ModelContent,
-    MomentCard, OptiStructCardCount, OptiStructCardItem, OptiStructCardKind, OptiStructCommentItem,
-    OptiStructCommentKind, OptiStructFileSummary, OptiStructItem, OptiStructLocation,
-    OptiStructModelSummary, OptiStructTextItem, PbushCard, PshellCard, Rbe2Card, Rbe3Card,
-    SolverKind, UnknownCard, UnresolvedReference,
+    MomentCard, OptiStructCardCount, OptiStructCardItem, OptiStructCardKind, OptiStructCollector,
+    OptiStructCommentItem, OptiStructCommentKind, OptiStructFileSummary, OptiStructItem,
+    OptiStructLocation, OptiStructModelSummary, OptiStructTextItem, PbushCard, PshellCard,
+    Rbe2Card, Rbe3Card, SolverKind, UnknownCard, UnresolvedReference,
 };
 
 pub trait Serializer {
@@ -28,7 +28,7 @@ impl Serializer for JsonSerializer {
 // Contract marker used by tests to force an explicit schema-version review when JSON shape changes.
 #[cfg(test)]
 const SCHEMA_CONTRACT_MARKER: &str = concat!(
-    "card-text-key:text|begin-bulk:no-fields|enddata:no-fields|id-keyed-objects|",
+    "card-text-key:text|begin-bulk:no-fields|enddata:no-fields|id-keyed-objects|optistruct-collectors:COMP-HMMOVE-source-lines|",
     "card-counts:object|unresolved-reference-entities"
 );
 
@@ -108,6 +108,17 @@ fn serialize_compact(content: &ModelContent) -> String {
             serialize_optistruct_item_compact(item)
         ));
     }
+    out.push_str("},\"optistruct_collectors\":{");
+    for (i, collector) in content.optistruct_collectors.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        out.push_str(&format!(
+            "\"{}\":{}",
+            escape(&collector.id),
+            serialize_optistruct_collector_compact(collector)
+        ));
+    }
     out.push_str("},\"optistruct_file_summaries\":{");
     for (i, summary) in content.optistruct_file_summaries.iter().enumerate() {
         if i > 0 {
@@ -159,6 +170,24 @@ fn serialize_optistruct_item_compact(item: &OptiStructItem) -> String {
         OptiStructItem::Text(text) => serialize_optistruct_text_compact(text),
         OptiStructItem::Card(card) => serialize_optistruct_card_compact(card),
     }
+}
+
+fn serialize_optistruct_collector_compact(collector: &OptiStructCollector) -> String {
+    format!(
+        "{{\"id\":\"{}\",\"model_id\":\"{}\",\"collector_type\":\"{}\",\"collector_id\":\"{}\",\"name\":\"{}\",\"file_id\":\"{}\",\"file_name\":\"{}\",\"file_path\":\"{}\",\"line_definition\":{},\"line_instance\":{},\"line_population\":{},\"item_ids\":{}}}",
+        escape(&collector.id),
+        escape(&collector.model_id),
+        escape(&collector.collector_type),
+        escape(&collector.collector_id),
+        escape(&collector.name),
+        escape(&collector.file_id),
+        escape(&collector.file_name),
+        escape(&collector.file_path.display().to_string()),
+        collector.line_definition,
+        serialize_usize_array(&collector.line_instance),
+        serialize_usize_array(&collector.line_population),
+        serialize_string_array(&collector.item_ids)
+    )
 }
 
 fn serialize_optistruct_comment_compact(comment: &OptiStructCommentItem) -> String {
@@ -358,10 +387,11 @@ fn serialize_json_guide_compact() -> String {
     "{\
 \"notes\":[\
 \"json_guide es una ayuda de lectura para ubicar secciones del JSON\",\
-\"directories, files, dependencies, unresolved_references, optistruct_items, optistruct_file_summaries, optistruct_model_summaries y models son objetos indexados por id\",\
+\"directories, files, dependencies, unresolved_references, optistruct_items, optistruct_collectors, optistruct_file_summaries, optistruct_model_summaries y models son objetos indexados por id\",\
 \"optistruct_file_summaries y optistruct_model_summaries conservan el campo id; card_counts es un objeto indexado por card_name\",\
 \"unresolved_references contiene objetos con id, file_id y reference\",\
 \"optistruct_items contiene el contenido leído de cada archivo (Comment/Text/Card)\",\
+\"optistruct_collectors agrupa collectors COMP por modelo; line_definition señala HMNAME, line_instance señala HMMOVE y line_population señala las líneas HMMOVE donde aparecen los IDs/rangos miembro; item_ids referencia las tarjetas miembro en optistruct_items\",\
 \"optistruct_file_summaries resume conteos por archivo\",\
 \"optistruct_model_summaries resume conteos agregados por modelo\"\
 ],\
@@ -377,6 +407,7 @@ fn serialize_json_guide_compact() -> String {
 \"MAT1\":[\"F1:card_name\",\"F2:mid\",\"F3:e\",\"F4:g\",\"F5:nu\",\"F6:rho\",\"F7:a\",\"F8:tref\",\"F9:ge\",\"F10:st\",\"F11:sc\",\"F12:ss\",\"F13:mcsid\"],\
 \"RBE2\":[\"F1:card_name\",\"F2:eid\",\"F3:gn\",\"F4:cm\",\"F5..F(n-1):gm\",\"F(n):alpha (opcional)\"],\
 \"RBE3\":[\"F1:card_name\",\"F2:eid\",\"F3:blank\",\"F4:refgrid\",\"F5:refc\",\"F6..F(n-2):remaining_fields (grupos de peso/componentes/nodos y UM)\",\"F(n-1):ALPHA (marcador opcional)\",\"F(n):alpha (valor opcional)\"],\
+\"HMMOVE\":[\"F1:card_name\",\"F2:collector_id\",\"F3..F(n):IDs y rangos de elementos\"],\
 \"INCLUDE\":[\"F1:card_name\",\"F2:target\"],\
 \"BEGIN BULK\":[],\
 \"ENDDATA\":[]\
@@ -619,6 +650,15 @@ fn serialize_string_array(values: &[String]) -> String {
     out
 }
 
+fn serialize_usize_array(values: &[usize]) -> String {
+    let values = values
+        .iter()
+        .map(usize::to_string)
+        .collect::<Vec<_>>()
+        .join(",");
+    format!("[{values}]")
+}
+
 fn serialize_file_compact(file: &FileNode) -> String {
     format!(
         "{{\"id\":\"{}\",\"name\":\"{}\",\"path\":\"{}\",\"extension\":{},\"size\":{},\"modified_unix_secs\":{},\"changed_since_last_scan\":{},\"category\":\"{}\",\"solver_hint\":\"{}\"}}",
@@ -774,8 +814,9 @@ mod tests {
         serialize_optistruct_item_compact,
     };
     use crate::model::{
-        BeginBulkCard, DependencyEdge, DirectoryNode, FileCategory, FileNode, Model, ModelContent,
-        OptiStructCardCount, OptiStructCardItem, OptiStructCardKind, OptiStructFileSummary,
+        BeginBulkCard, DependencyEdge, DirectoryNode, FileCategory, FileNode,
+        HyperMeshCommentFields, Model, ModelContent, OptiStructCardCount, OptiStructCardItem,
+        OptiStructCardKind, OptiStructCollector, OptiStructCommentKind, OptiStructFileSummary,
         OptiStructItem, OptiStructLocation, OptiStructModelSummary, SCHEMA_VERSION, SolverKind,
         UnresolvedReference,
     };
@@ -846,6 +887,20 @@ mod tests {
                 fields: Vec::new(),
                 kind: OptiStructCardKind::BeginBulk(BeginBulkCard),
             })],
+            optistruct_collectors: vec![OptiStructCollector {
+                id: "collector-1".to_string(),
+                model_id: "model-1".to_string(),
+                collector_type: "COMP".to_string(),
+                collector_id: "1".to_string(),
+                name: "panel".to_string(),
+                file_id: "file-1".to_string(),
+                file_name: "main.fem".to_string(),
+                file_path: PathBuf::from("main.fem"),
+                line_definition: 1,
+                line_instance: vec![2, 3],
+                line_population: vec![4],
+                item_ids: vec!["item-1".to_string()],
+            }],
             optistruct_file_summaries: vec![OptiStructFileSummary {
                 file_id: "file-1".to_string(),
                 file_name: "main.fem".to_string(),
@@ -901,7 +956,7 @@ mod tests {
     }
 
     #[test]
-    fn schema_v2_1_collections_are_indexed_by_id_and_card_counts_by_name() {
+    fn schema_v2_4_collections_are_indexed_by_id_and_card_counts_by_name() {
         let json = serialize_compact(&sample_content());
 
         assert!(json.contains("\"directories\":{\"dir-1\":{\"id\":\"dir-1\""));
@@ -912,6 +967,10 @@ mod tests {
         ));
         assert!(json.contains("\"optistruct_items\":{\"item-1\":{\"id\":\"item-1\""));
         assert!(json.contains(
+            "\"optistruct_collectors\":{\"collector-1\":{\"id\":\"collector-1\",\"model_id\":\"model-1\",\"collector_type\":\"COMP\",\"collector_id\":\"1\",\"name\":\"panel\",\"file_id\":\"file-1\",\"file_name\":\"main.fem\",\"file_path\":\"main.fem\",\"line_definition\":1,\"line_instance\":[2,3],\"line_population\":[4]"
+        ));
+        assert!(json.contains("\"item_ids\":[\"item-1\"]"));
+        assert!(json.contains(
             "\"optistruct_file_summaries\":{\"file-1\":{\"id\":\"file-1\",\"file_id\":\"file-1\""
         ));
         assert!(json.contains(
@@ -919,7 +978,7 @@ mod tests {
         ));
         assert!(json.contains("\"card_counts\":{\"BEGIN BULK\":1}"));
         assert!(json.contains("\"models\":{\"model-1\":{\"id\":\"model-1\""));
-        assert!(json.contains("\"schema_version\":\"2.0.1\""));
+        assert!(json.contains("\"schema_version\":\"2.0.4\""));
     }
 
     #[test]
@@ -992,8 +1051,43 @@ mod tests {
     }
 
     #[test]
+    fn hmmove_is_serialized_as_a_comment_only() {
+        let items = crate::optistruct::parse_file_items(
+            "file:hmmove",
+            &PathBuf::from("model.fem"),
+            "$HMMOVE        1\n$            153THRU         156",
+        );
+        let hmmove_comments = items
+            .iter()
+            .filter_map(|item| match item {
+                OptiStructItem::Comment(comment)
+                    if matches!(
+                        comment.kind,
+                        OptiStructCommentKind::HyperMeshComment {
+                            ref tag,
+                            fields: HyperMeshCommentFields::HMMove(_)
+                        } if tag == "HMMOVE"
+                    ) =>
+                {
+                    Some(serialize_optistruct_item_compact(item))
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+
+        assert_eq!(hmmove_comments.len(), 1);
+        assert!(hmmove_comments[0].contains("\"type\":\"HyperMesh Comment\""));
+        assert!(hmmove_comments[0].contains("\"hypermesh_tag\":\"HMMOVE\""));
+        assert!(
+            !items.iter().any(
+                |item| matches!(item, OptiStructItem::Card(card) if card.card_name == "HMMOVE")
+            )
+        );
+    }
+
+    #[test]
     fn schema_version_is_reviewed_with_contract_marker() {
-        let approved_versions = [("2.0.1", SCHEMA_CONTRACT_MARKER)];
+        let approved_versions = [("2.0.4", SCHEMA_CONTRACT_MARKER)];
         assert!(
             approved_versions
                 .iter()
