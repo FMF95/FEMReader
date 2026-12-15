@@ -6,6 +6,7 @@ use crate::model::{
     SCHEMA_VERSION, SolverKind,
 };
 use crate::optistruct::hmmove_element_fields_with_lines;
+use crate::quality::populate_element_data;
 use crate::scanner::ScanResult;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -102,9 +103,11 @@ impl ModelAssembler for DefaultModelAssembler {
             });
         }
 
+        let mut optistruct_items = graph.optistruct_items.clone();
+        populate_element_data(&models, &mut optistruct_items);
         let optistruct_model_summaries =
             build_optistruct_model_summaries(&models, &graph.optistruct_file_summaries);
-        let optistruct_collectors = build_optistruct_collectors(&models, &graph.optistruct_items);
+        let optistruct_collectors = build_optistruct_collectors(&models, &optistruct_items);
 
         ModelContent {
             schema_version: SCHEMA_VERSION.to_string(),
@@ -113,7 +116,7 @@ impl ModelAssembler for DefaultModelAssembler {
             files: graph.files.clone(),
             dependencies: graph.edges.clone(),
             unresolved_references: graph.unresolved_references.clone(),
-            optistruct_items: graph.optistruct_items.clone(),
+            optistruct_items,
             optistruct_collectors,
             optistruct_file_summaries: graph.optistruct_file_summaries.clone(),
             optistruct_model_summaries,

@@ -8,6 +8,7 @@ pub mod ids;
 pub mod model;
 pub mod optistruct;
 pub mod pipeline;
+mod quality;
 pub mod scanner;
 pub mod serializer;
 pub mod solver;

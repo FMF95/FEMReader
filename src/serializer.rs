@@ -1,11 +1,11 @@
 use crate::model::{
-    BeginBulkCard, CbushCard, Cquad4Card, Ctria3Card, DependencyEdge, EndDataCard, FileCategory,
-    FileNode, ForceCard, GridCard, HMDPrpCommentFields, HMMoveCommentFields, HMNameCommentFields,
-    HWColorCommentFields, HyperMeshCommentFields, IncludeCard, Mat1Card, Model, ModelContent,
-    MomentCard, OptiStructCardCount, OptiStructCardItem, OptiStructCardKind, OptiStructCollector,
-    OptiStructCommentItem, OptiStructCommentKind, OptiStructFileSummary, OptiStructItem,
-    OptiStructLocation, OptiStructModelSummary, OptiStructTextItem, PbushCard, PshellCard,
-    Rbe2Card, Rbe3Card, SolverKind, UnknownCard, UnresolvedReference,
+    BeginBulkCard, CbushCard, Cquad4Card, Ctria3Card, DependencyEdge, ElementQuality, EndDataCard,
+    FileCategory, FileNode, ForceCard, GridCard, HMDPrpCommentFields, HMMoveCommentFields,
+    HMNameCommentFields, HWColorCommentFields, HyperMeshCommentFields, IncludeCard, Mat1Card,
+    Model, ModelContent, MomentCard, OptiStructCardCount, OptiStructCardItem, OptiStructCardKind,
+    OptiStructCollector, OptiStructCommentItem, OptiStructCommentKind, OptiStructFileSummary,
+    OptiStructItem, OptiStructLocation, OptiStructModelSummary, OptiStructTextItem, PbushCard,
+    PshellCard, Rbe2Card, Rbe3Card, SolverKind, UnknownCard, UnresolvedReference,
 };
 
 pub trait Serializer {
@@ -29,7 +29,7 @@ impl Serializer for JsonSerializer {
 #[cfg(test)]
 const SCHEMA_CONTRACT_MARKER: &str = concat!(
     "card-text-key:text|begin-bulk:no-fields|enddata:no-fields|id-keyed-objects|optistruct-collectors:COMP-HMMOVE-source-lines|",
-    "card-counts:object|unresolved-reference-entities"
+    "card-counts:object|unresolved-reference-entities|optistruct-card-quality:CQUAD4-CTRIA3|grid-internal-ids:element-connectivity|alphabetical-json-fields"
 );
 
 #[cfg(test)]
@@ -38,122 +38,147 @@ fn schema_contract_marker() -> &'static str {
 }
 
 fn serialize_compact(content: &ModelContent) -> String {
-    let mut out = String::new();
-    out.push('{');
-    out.push_str(&format!(
-        "\"schema_version\":\"{}\",",
-        escape(&content.schema_version)
-    ));
-    out.push_str(&format!(
-        "\"root_directory\":\"{}\",",
-        escape(&content.root_directory.display().to_string())
-    ));
-    out.push_str("\"json_guide\":");
-    out.push_str(&serialize_json_guide_compact());
-    out.push(',');
-    out.push_str("\"directories\":{");
-    for (i, dir) in content.directories.iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        out.push_str(&format!(
-            "\"{}\":{{\"id\":\"{}\",\"name\":\"{}\",\"path\":\"{}\"}}",
-            escape(&dir.id),
-            escape(&dir.id),
-            escape(&dir.name),
-            escape(&dir.path.display().to_string())
-        ));
-    }
-    out.push_str("},\"files\":{");
-    for (i, file) in content.files.iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        out.push_str(&format!(
-            "\"{}\":{}",
-            escape(&file.id),
-            serialize_file_compact(file)
-        ));
-    }
-    out.push_str("},\"dependencies\":{");
-    for (i, dep) in content.dependencies.iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        out.push_str(&format!(
-            "\"{}\":{}",
-            escape(&dep.id),
-            serialize_dep_compact(dep)
-        ));
-    }
-    out.push_str("},\"unresolved_references\":{");
-    for (i, unresolved) in content.unresolved_references.iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        out.push_str(&format!(
-            "\"{}\":{}",
-            escape(&unresolved.id),
-            serialize_unresolved_reference_compact(unresolved)
-        ));
-    }
-    out.push_str("},\"optistruct_items\":{");
-    for (i, item) in content.optistruct_items.iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        out.push_str(&format!(
-            "\"{}\":{}",
-            escape(optistruct_item_id(item)),
-            serialize_optistruct_item_compact(item)
-        ));
-    }
-    out.push_str("},\"optistruct_collectors\":{");
-    for (i, collector) in content.optistruct_collectors.iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        out.push_str(&format!(
-            "\"{}\":{}",
-            escape(&collector.id),
-            serialize_optistruct_collector_compact(collector)
-        ));
-    }
-    out.push_str("},\"optistruct_file_summaries\":{");
-    for (i, summary) in content.optistruct_file_summaries.iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        out.push_str(&format!(
-            "\"{}\":{}",
-            escape(&summary.file_id),
-            serialize_optistruct_file_summary_compact(summary)
-        ));
-    }
-    out.push_str("},\"optistruct_model_summaries\":{");
-    for (i, summary) in content.optistruct_model_summaries.iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        out.push_str(&format!(
-            "\"{}\":{}",
-            escape(&summary.model_id),
-            serialize_optistruct_model_summary_compact(summary)
-        ));
-    }
-    out.push_str("},\"models\":{");
-    for (i, model) in content.models.iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        out.push_str(&format!(
-            "\"{}\":{}",
-            escape(&model.id),
-            serialize_model_compact(model)
-        ));
-    }
-    out.push_str("}}");
-    out
+    let directories = serialize_json_object(
+        content
+            .directories
+            .iter()
+            .map(|dir| {
+                (
+                    dir.id.clone(),
+                    serialize_json_object(vec![
+                        ("id".to_string(), serialize_json_string(&dir.id)),
+                        ("name".to_string(), serialize_json_string(&dir.name)),
+                        (
+                            "path".to_string(),
+                            serialize_json_string(&dir.path.display().to_string()),
+                        ),
+                    ]),
+                )
+            })
+            .collect(),
+    );
+    let files = serialize_json_object(
+        content
+            .files
+            .iter()
+            .map(|file| (file.id.clone(), serialize_file_compact(file)))
+            .collect(),
+    );
+    let dependencies = serialize_json_object(
+        content
+            .dependencies
+            .iter()
+            .map(|dependency| (dependency.id.clone(), serialize_dep_compact(dependency)))
+            .collect(),
+    );
+    let unresolved_references = serialize_json_object(
+        content
+            .unresolved_references
+            .iter()
+            .map(|reference| {
+                (
+                    reference.id.clone(),
+                    serialize_unresolved_reference_compact(reference),
+                )
+            })
+            .collect(),
+    );
+    let optistruct_items = serialize_json_object(
+        content
+            .optistruct_items
+            .iter()
+            .map(|item| {
+                (
+                    optistruct_item_id(item).to_string(),
+                    serialize_optistruct_item_compact(item),
+                )
+            })
+            .collect(),
+    );
+    let optistruct_collectors = serialize_json_object(
+        content
+            .optistruct_collectors
+            .iter()
+            .map(|collector| {
+                (
+                    collector.id.clone(),
+                    serialize_optistruct_collector_compact(collector),
+                )
+            })
+            .collect(),
+    );
+    let optistruct_file_summaries = serialize_json_object(
+        content
+            .optistruct_file_summaries
+            .iter()
+            .map(|summary| {
+                (
+                    summary.file_id.clone(),
+                    serialize_optistruct_file_summary_compact(summary),
+                )
+            })
+            .collect(),
+    );
+    let optistruct_model_summaries = serialize_json_object(
+        content
+            .optistruct_model_summaries
+            .iter()
+            .map(|summary| {
+                (
+                    summary.model_id.clone(),
+                    serialize_optistruct_model_summary_compact(summary),
+                )
+            })
+            .collect(),
+    );
+    let models = serialize_json_object(
+        content
+            .models
+            .iter()
+            .map(|model| (model.id.clone(), serialize_model_compact(model)))
+            .collect(),
+    );
+
+    serialize_json_object(vec![
+        ("dependencies".to_string(), dependencies),
+        ("directories".to_string(), directories),
+        ("files".to_string(), files),
+        ("json_guide".to_string(), serialize_json_guide_compact()),
+        ("models".to_string(), models),
+        ("optistruct_collectors".to_string(), optistruct_collectors),
+        (
+            "optistruct_file_summaries".to_string(),
+            optistruct_file_summaries,
+        ),
+        ("optistruct_items".to_string(), optistruct_items),
+        (
+            "optistruct_model_summaries".to_string(),
+            optistruct_model_summaries,
+        ),
+        (
+            "root_directory".to_string(),
+            serialize_json_string(&content.root_directory.display().to_string()),
+        ),
+        (
+            "schema_version".to_string(),
+            serialize_json_string(&content.schema_version),
+        ),
+        ("unresolved_references".to_string(), unresolved_references),
+    ])
+}
+
+fn serialize_json_object(mut fields: Vec<(String, String)>) -> String {
+    fields.sort_by(|left, right| left.0.cmp(&right.0));
+    let fields = fields
+        .into_iter()
+        .map(|(key, value)| format!("{}:{value}", serialize_json_string(&key)))
+        .collect::<Vec<_>>()
+        .join(",");
+    format!("{{{fields}}}")
+}
+
+fn serialize_json_string(value: &str) -> String {
+    format!("\"{}\"", escape(value))
 }
 
 fn optistruct_item_id(item: &OptiStructItem) -> &str {
@@ -173,21 +198,50 @@ fn serialize_optistruct_item_compact(item: &OptiStructItem) -> String {
 }
 
 fn serialize_optistruct_collector_compact(collector: &OptiStructCollector) -> String {
-    format!(
-        "{{\"id\":\"{}\",\"model_id\":\"{}\",\"collector_type\":\"{}\",\"collector_id\":\"{}\",\"name\":\"{}\",\"file_id\":\"{}\",\"file_name\":\"{}\",\"file_path\":\"{}\",\"line_definition\":{},\"line_instance\":{},\"line_population\":{},\"item_ids\":{}}}",
-        escape(&collector.id),
-        escape(&collector.model_id),
-        escape(&collector.collector_type),
-        escape(&collector.collector_id),
-        escape(&collector.name),
-        escape(&collector.file_id),
-        escape(&collector.file_name),
-        escape(&collector.file_path.display().to_string()),
-        collector.line_definition,
-        serialize_usize_array(&collector.line_instance),
-        serialize_usize_array(&collector.line_population),
-        serialize_string_array(&collector.item_ids)
-    )
+    serialize_json_object(vec![
+        (
+            "collector_id".to_string(),
+            serialize_json_string(&collector.collector_id),
+        ),
+        (
+            "collector_type".to_string(),
+            serialize_json_string(&collector.collector_type),
+        ),
+        (
+            "file_id".to_string(),
+            serialize_json_string(&collector.file_id),
+        ),
+        (
+            "file_name".to_string(),
+            serialize_json_string(&collector.file_name),
+        ),
+        (
+            "file_path".to_string(),
+            serialize_json_string(&collector.file_path.display().to_string()),
+        ),
+        ("id".to_string(), serialize_json_string(&collector.id)),
+        (
+            "item_ids".to_string(),
+            serialize_string_array(&collector.item_ids),
+        ),
+        (
+            "line_definition".to_string(),
+            collector.line_definition.to_string(),
+        ),
+        (
+            "line_instance".to_string(),
+            serialize_usize_array(&collector.line_instance),
+        ),
+        (
+            "line_population".to_string(),
+            serialize_usize_array(&collector.line_population),
+        ),
+        (
+            "model_id".to_string(),
+            serialize_json_string(&collector.model_id),
+        ),
+        ("name".to_string(), serialize_json_string(&collector.name)),
+    ])
 }
 
 fn serialize_optistruct_comment_compact(comment: &OptiStructCommentItem) -> String {
@@ -201,16 +255,27 @@ fn serialize_optistruct_comment_compact(comment: &OptiStructCommentItem) -> Stri
         ),
     };
 
-    format!(
-        "{{\"id\":\"{}\",\"type\":\"{}\",\"comment_kind\":\"{}\",\"hypermesh_tag\":{},\"hypermesh_fields\":{},\"location\":{},\"text\":\"{}\"}}",
-        escape(&comment.id),
-        item_type,
-        comment_kind,
-        serialize_opt_string(hypermesh_tag),
-        hypermesh_fields.unwrap_or_else(|| "null".to_string()),
-        serialize_optistruct_location_compact(&comment.location),
-        escape(&comment.text)
-    )
+    serialize_json_object(vec![
+        (
+            "comment_kind".to_string(),
+            serialize_json_string(comment_kind),
+        ),
+        (
+            "hypermesh_fields".to_string(),
+            hypermesh_fields.unwrap_or_else(|| "null".to_string()),
+        ),
+        (
+            "hypermesh_tag".to_string(),
+            serialize_opt_string(hypermesh_tag),
+        ),
+        ("id".to_string(), serialize_json_string(&comment.id)),
+        (
+            "location".to_string(),
+            serialize_optistruct_location_compact(&comment.location),
+        ),
+        ("text".to_string(), serialize_json_string(&comment.text)),
+        ("type".to_string(), serialize_json_string(item_type)),
+    ])
 }
 
 fn serialize_optistruct_card_compact(card: &OptiStructCardItem) -> String {
@@ -224,82 +289,155 @@ fn serialize_optistruct_card_compact(card: &OptiStructCardItem) -> String {
     }
     fields.push(']');
 
-    format!(
-        "{{\"id\":\"{}\",\"type\":\"Card\",\"location\":{},\"text\":\"{}\",\"card_name\":\"{}\",\"long_format\":{},\"fields\":{},\"attributes\":{}}}",
-        escape(&card.id),
-        serialize_optistruct_location_compact(&card.location),
-        escape(&card.text),
-        escape(&card.card_name),
-        if card.long_format { "true" } else { "false" },
-        fields,
-        serialize_optistruct_card_attributes(&card.kind)
-    )
+    let mut json_fields = vec![
+        (
+            "attributes".to_string(),
+            serialize_optistruct_card_attributes(&card.kind),
+        ),
+        (
+            "card_name".to_string(),
+            serialize_json_string(&card.card_name),
+        ),
+        ("fields".to_string(), fields),
+        ("id".to_string(), serialize_json_string(&card.id)),
+        (
+            "location".to_string(),
+            serialize_optistruct_location_compact(&card.location),
+        ),
+        ("long_format".to_string(), card.long_format.to_string()),
+        ("text".to_string(), serialize_json_string(&card.text)),
+        ("type".to_string(), serialize_json_string("Card")),
+    ];
+    if let Some(internal_ids) = &card.grid_internal_ids {
+        json_fields.push((
+            "grid_internal_ids".to_string(),
+            serialize_opt_string_array(internal_ids),
+        ));
+    }
+    if let Some(quality) = &card.quality {
+        json_fields.push(("quality".to_string(), serialize_element_quality(quality)));
+    }
+    serialize_json_object(json_fields)
+}
+
+fn serialize_element_quality(quality: &ElementQuality) -> String {
+    let mut fields = vec![
+        ("aspect_ratio".to_string(), quality.aspect_ratio.to_string()),
+        ("max_angle".to_string(), quality.max_angle.to_string()),
+        ("min_angle".to_string(), quality.min_angle.to_string()),
+        ("skew".to_string(), quality.skew.to_string()),
+    ];
+    if let Some(warpage) = quality.warpage {
+        fields.push(("warpage".to_string(), warpage.to_string()));
+    }
+    serialize_json_object(fields)
 }
 
 fn serialize_optistruct_text_compact(text: &OptiStructTextItem) -> String {
-    format!(
-        "{{\"id\":\"{}\",\"type\":\"Text\",\"location\":{},\"text\":\"{}\"}}",
-        escape(&text.id),
-        serialize_optistruct_location_compact(&text.location),
-        escape(&text.text)
-    )
+    serialize_json_object(vec![
+        ("id".to_string(), serialize_json_string(&text.id)),
+        (
+            "location".to_string(),
+            serialize_optistruct_location_compact(&text.location),
+        ),
+        ("text".to_string(), serialize_json_string(&text.text)),
+        ("type".to_string(), serialize_json_string("Text")),
+    ])
 }
 
 fn serialize_optistruct_file_summary_compact(summary: &OptiStructFileSummary) -> String {
-    format!(
-        "{{\"id\":\"{}\",\"file_id\":\"{}\",\"file_name\":\"{}\",\"file_path\":\"{}\",\"total_non_empty_lines\":{},\"covered_non_empty_lines\":{},\"line_coverage_ok\":{},\"total_items\":{},\"comment_items\":{},\"hypermesh_comment_items\":{},\"text_items\":{},\"card_items\":{},\"card_counts\":{}}}",
-        escape(&summary.file_id),
-        escape(&summary.file_id),
-        escape(&summary.file_name),
-        escape(&summary.file_path.display().to_string()),
-        summary.total_non_empty_lines,
-        summary.covered_non_empty_lines,
-        if summary.line_coverage_ok {
-            "true"
-        } else {
-            "false"
-        },
-        summary.total_items,
-        summary.comment_items,
-        summary.hypermesh_comment_items,
-        summary.text_items,
-        summary.card_items,
-        serialize_optistruct_card_counts(&summary.card_counts)
-    )
+    serialize_json_object(vec![
+        (
+            "card_counts".to_string(),
+            serialize_optistruct_card_counts(&summary.card_counts),
+        ),
+        ("card_items".to_string(), summary.card_items.to_string()),
+        (
+            "comment_items".to_string(),
+            summary.comment_items.to_string(),
+        ),
+        (
+            "covered_non_empty_lines".to_string(),
+            summary.covered_non_empty_lines.to_string(),
+        ),
+        (
+            "file_id".to_string(),
+            serialize_json_string(&summary.file_id),
+        ),
+        (
+            "file_name".to_string(),
+            serialize_json_string(&summary.file_name),
+        ),
+        (
+            "file_path".to_string(),
+            serialize_json_string(&summary.file_path.display().to_string()),
+        ),
+        (
+            "hypermesh_comment_items".to_string(),
+            summary.hypermesh_comment_items.to_string(),
+        ),
+        ("id".to_string(), serialize_json_string(&summary.file_id)),
+        (
+            "line_coverage_ok".to_string(),
+            summary.line_coverage_ok.to_string(),
+        ),
+        ("text_items".to_string(), summary.text_items.to_string()),
+        ("total_items".to_string(), summary.total_items.to_string()),
+        (
+            "total_non_empty_lines".to_string(),
+            summary.total_non_empty_lines.to_string(),
+        ),
+    ])
 }
 
 fn serialize_optistruct_card_counts(values: &[OptiStructCardCount]) -> String {
-    let mut out = String::from("{");
-    for (index, entry) in values.iter().enumerate() {
-        if index > 0 {
-            out.push(',');
-        }
-        out.push_str(&format!("\"{}\":{}", escape(&entry.card_name), entry.count));
-    }
-    out.push('}');
-    out
+    serialize_json_object(
+        values
+            .iter()
+            .map(|entry| (entry.card_name.clone(), entry.count.to_string()))
+            .collect(),
+    )
 }
 
 fn serialize_optistruct_model_summary_compact(summary: &OptiStructModelSummary) -> String {
-    format!(
-        "{{\"id\":\"{}\",\"model_id\":\"{}\",\"model_name\":\"{}\",\"total_non_empty_lines\":{},\"covered_non_empty_lines\":{},\"line_coverage_ok\":{},\"total_items\":{},\"comment_items\":{},\"hypermesh_comment_items\":{},\"text_items\":{},\"card_items\":{},\"card_counts\":{}}}",
-        escape(&summary.model_id),
-        escape(&summary.model_id),
-        escape(&summary.model_name),
-        summary.total_non_empty_lines,
-        summary.covered_non_empty_lines,
-        if summary.line_coverage_ok {
-            "true"
-        } else {
-            "false"
-        },
-        summary.total_items,
-        summary.comment_items,
-        summary.hypermesh_comment_items,
-        summary.text_items,
-        summary.card_items,
-        serialize_optistruct_card_counts(&summary.card_counts)
-    )
+    serialize_json_object(vec![
+        (
+            "card_counts".to_string(),
+            serialize_optistruct_card_counts(&summary.card_counts),
+        ),
+        ("card_items".to_string(), summary.card_items.to_string()),
+        (
+            "comment_items".to_string(),
+            summary.comment_items.to_string(),
+        ),
+        (
+            "covered_non_empty_lines".to_string(),
+            summary.covered_non_empty_lines.to_string(),
+        ),
+        (
+            "hypermesh_comment_items".to_string(),
+            summary.hypermesh_comment_items.to_string(),
+        ),
+        ("id".to_string(), serialize_json_string(&summary.model_id)),
+        (
+            "line_coverage_ok".to_string(),
+            summary.line_coverage_ok.to_string(),
+        ),
+        (
+            "model_id".to_string(),
+            serialize_json_string(&summary.model_id),
+        ),
+        (
+            "model_name".to_string(),
+            serialize_json_string(&summary.model_name),
+        ),
+        ("text_items".to_string(), summary.text_items.to_string()),
+        ("total_items".to_string(), summary.total_items.to_string()),
+        (
+            "total_non_empty_lines".to_string(),
+            summary.total_non_empty_lines.to_string(),
+        ),
+    ])
 }
 
 fn serialize_hypermesh_comment_fields(fields: &HyperMeshCommentFields) -> String {
@@ -310,57 +448,83 @@ fn serialize_hypermesh_comment_fields(fields: &HyperMeshCommentFields) -> String
             name,
             id_pool,
             raw_fields,
-        }) => format!(
-            "{{\"kind\":\"HMNAME\",\"entity_type\":{},\"id\":{},\"name\":{},\"id_pool\":{},\"raw_fields\":{}}}",
-            serialize_opt_string(entity_type.as_deref()),
-            serialize_opt_string(id.as_deref()),
-            serialize_opt_string(name.as_deref()),
-            serialize_opt_string(id_pool.as_deref()),
-            serialize_string_array(raw_fields)
-        ),
+        }) => serialize_json_object(vec![
+            (
+                "entity_type".to_string(),
+                serialize_opt_string(entity_type.as_deref()),
+            ),
+            ("id".to_string(), serialize_opt_string(id.as_deref())),
+            (
+                "id_pool".to_string(),
+                serialize_opt_string(id_pool.as_deref()),
+            ),
+            ("kind".to_string(), serialize_json_string("HMNAME")),
+            ("name".to_string(), serialize_opt_string(name.as_deref())),
+            ("raw_fields".to_string(), serialize_string_array(raw_fields)),
+        ]),
         HyperMeshCommentFields::HWColor(HWColorCommentFields {
             entity_type,
             id,
             color_id,
             raw_fields,
-        }) => format!(
-            "{{\"kind\":\"HWCOLOR\",\"entity_type\":{},\"id\":{},\"color_id\":{},\"raw_fields\":{}}}",
-            serialize_opt_string(entity_type.as_deref()),
-            serialize_opt_string(id.as_deref()),
-            serialize_opt_string(color_id.as_deref()),
-            serialize_string_array(raw_fields)
-        ),
+        }) => serialize_json_object(vec![
+            (
+                "color_id".to_string(),
+                serialize_opt_string(color_id.as_deref()),
+            ),
+            (
+                "entity_type".to_string(),
+                serialize_opt_string(entity_type.as_deref()),
+            ),
+            ("id".to_string(), serialize_opt_string(id.as_deref())),
+            ("kind".to_string(), serialize_json_string("HWCOLOR")),
+            ("raw_fields".to_string(), serialize_string_array(raw_fields)),
+        ]),
         HyperMeshCommentFields::HMMove(HMMoveCommentFields {
             collector_id,
             raw_fields,
-        }) => format!(
-            "{{\"kind\":\"HMMOVE\",\"collector_id\":{},\"raw_fields\":{}}}",
-            serialize_opt_string(collector_id.as_deref()),
-            serialize_string_array(raw_fields)
-        ),
+        }) => serialize_json_object(vec![
+            (
+                "collector_id".to_string(),
+                serialize_opt_string(collector_id.as_deref()),
+            ),
+            ("kind".to_string(), serialize_json_string("HMMOVE")),
+            ("raw_fields".to_string(), serialize_string_array(raw_fields)),
+        ]),
         HyperMeshCommentFields::HMDPrp(HMDPrpCommentFields {
             elements,
             ids,
             raw_fields,
-        }) => format!(
-            "{{\"kind\":\"HMDPRP\",\"elements\":{},\"ids\":{},\"raw_fields\":{}}}",
-            serialize_opt_string(elements.as_deref()),
-            serialize_string_array(ids),
-            serialize_string_array(raw_fields)
-        ),
+        }) => serialize_json_object(vec![
+            (
+                "elements".to_string(),
+                serialize_opt_string(elements.as_deref()),
+            ),
+            ("ids".to_string(), serialize_string_array(ids)),
+            ("kind".to_string(), serialize_json_string("HMDPRP")),
+            ("raw_fields".to_string(), serialize_string_array(raw_fields)),
+        ]),
     }
 }
 
 fn serialize_optistruct_location_compact(location: &OptiStructLocation) -> String {
-    format!(
-        "{{\"file_id\":\"{}\",\"file_name\":\"{}\",\"file_path\":\"{}\",\"start_line\":{},\"end_line\":{},\"ordinal\":{}}}",
-        escape(&location.file_id),
-        escape(&location.file_name),
-        escape(&location.file_path.display().to_string()),
-        location.start_line,
-        location.end_line,
-        location.ordinal
-    )
+    serialize_json_object(vec![
+        ("end_line".to_string(), location.end_line.to_string()),
+        (
+            "file_id".to_string(),
+            serialize_json_string(&location.file_id),
+        ),
+        (
+            "file_name".to_string(),
+            serialize_json_string(&location.file_name),
+        ),
+        (
+            "file_path".to_string(),
+            serialize_json_string(&location.file_path.display().to_string()),
+        ),
+        ("ordinal".to_string(), location.ordinal.to_string()),
+        ("start_line".to_string(), location.start_line.to_string()),
+    ])
 }
 
 fn serialize_optistruct_card_attributes(kind: &OptiStructCardKind) -> String {
@@ -385,33 +549,33 @@ fn serialize_optistruct_card_attributes(kind: &OptiStructCardKind) -> String {
 
 fn serialize_json_guide_compact() -> String {
     "{\
+\"card_field_templates\":{\
+\"BEGIN BULK\":[],\
+\"CBUSH\":[\"F1:card_name\",\"F2:eid\",\"F3:pid\",\"F4:ga\",\"F5:gb\",\"F6:g0/x1\",\"F7:x2\",\"F8:x3\",\"F9:cid\",\"F10:s\",\"F11:ocid\",\"F12:s1\",\"F13:s2\",\"F14:s3\"],\
+\"CQUAD4\":[\"F1:card_name\",\"F2:id\",\"F3:pid\",\"F4:g1\",\"F5:g2\",\"F6:g3\",\"F7:g4\",\"F8:theta_or_mcid\",\"F9:zoffs\",\"F10:tflag\"],\
+\"CTRIA3\":[\"F1:card_name\",\"F2:id\",\"F3:pid\",\"F4:g1\",\"F5:g2\",\"F6:g3\",\"F7:theta_or_mcid\",\"F8:zoffs\",\"F9:tflag\",\"F10:t1\"],\
+\"ENDDATA\":[],\
+\"FORCE\":[\"F1:card_name\",\"F2:sid\",\"F3:g\",\"F4:cid\",\"F5:f\",\"F6:n1\",\"F7:n2\",\"F8:n3\"],\
+\"GRID\":[\"F1:card_name\",\"F2:id\",\"F3:cp\",\"F4:x1\",\"F5:x2\",\"F6:x3\",\"F7:cd\",\"F8:ps\",\"F9:seid\"],\
+\"HMMOVE\":[\"F1:card_name\",\"F2:collector_id\",\"F3..F(n):IDs y rangos de elementos\"],\
+\"INCLUDE\":[\"F1:card_name\",\"F2:target\"],\
+\"MAT1\":[\"F1:card_name\",\"F2:mid\",\"F3:e\",\"F4:g\",\"F5:nu\",\"F6:rho\",\"F7:a\",\"F8:tref\",\"F9:ge\",\"F10:st\",\"F11:sc\",\"F12:ss\",\"F13:mcsid\"],\
+\"MOMENT\":[\"F1:card_name\",\"F2:sid\",\"F3:g\",\"F4:cid\",\"F5:m\",\"F6:n1\",\"F7:n2\",\"F8:n3\"],\
+\"PBUSH\":[\"F1:card_name\",\"F2:pid\",\"F3:k1\",\"F4:k2\",\"F5:k3\",\"F6:k4\",\"F7:k5\",\"F8:k6\",\"F9:b1\",\"F10:b2\",\"F11:b3\",\"F12:b4\",\"F13:b5\",\"F14:b6\",\"F15:ge1\",\"F16:ge2\",\"F17:ge3\",\"F18:ge4\",\"F19:ge5\",\"F20:ge6\",\"F21:sa\",\"F22:sb\"],\
+\"PSHELL\":[\"F1:card_name\",\"F2:pid\",\"F3:mid1\",\"F4:t\",\"F5:mid2\",\"F6:twelve_i_over_t3\",\"F7:mid3\",\"F8:ts_over_t\",\"F9:nsm\",\"F10:z1\",\"F11:z2\",\"F12:mid4\"],\
+\"RBE2\":[\"F1:card_name\",\"F2:eid\",\"F3:gn\",\"F4:cm\",\"F5..F(n-1):gm\",\"F(n):alpha (opcional)\"],\
+\"RBE3\":[\"F1:card_name\",\"F2:eid\",\"F3:blank\",\"F4:refgrid\",\"F5:refc\",\"F6..F(n-2):remaining_fields (grupos de peso/componentes/nodos y UM)\",\"F(n-1):ALPHA (marcador opcional)\",\"F(n):alpha (valor opcional)\"]\
+},\
 \"notes\":[\
 \"json_guide es una ayuda de lectura para ubicar secciones del JSON\",\
 \"directories, files, dependencies, unresolved_references, optistruct_items, optistruct_collectors, optistruct_file_summaries, optistruct_model_summaries y models son objetos indexados por id\",\
 \"optistruct_file_summaries y optistruct_model_summaries conservan el campo id; card_counts es un objeto indexado por card_name\",\
 \"unresolved_references contiene objetos con id, file_id y reference\",\
-\"optistruct_items contiene el contenido leído de cada archivo (Comment/Text/Card)\",\
+\"optistruct_items contiene el contenido leído de cada archivo (Comment/Text/Card); grid_internal_ids conserva los internal IDs de GRID en orden de conectividad y quality aparece en CQUAD4/CTRIA3 cuando sus GRID se resuelven en coordenadas básicas\",\
 \"optistruct_collectors agrupa collectors COMP por modelo; line_definition señala HMNAME, line_instance señala HMMOVE y line_population señala las líneas HMMOVE donde aparecen los IDs/rangos miembro; item_ids referencia las tarjetas miembro en optistruct_items\",\
 \"optistruct_file_summaries resume conteos por archivo\",\
 \"optistruct_model_summaries resume conteos agregados por modelo\"\
-],\
-\"card_field_templates\":{\
-\"GRID\":[\"F1:card_name\",\"F2:id\",\"F3:cp\",\"F4:x1\",\"F5:x2\",\"F6:x3\",\"F7:cd\",\"F8:ps\",\"F9:seid\"],\
-\"CQUAD4\":[\"F1:card_name\",\"F2:id\",\"F3:pid\",\"F4:g1\",\"F5:g2\",\"F6:g3\",\"F7:g4\",\"F8:theta_or_mcid\",\"F9:zoffs\",\"F10:tflag\"],\
-\"CTRIA3\":[\"F1:card_name\",\"F2:id\",\"F3:pid\",\"F4:g1\",\"F5:g2\",\"F6:g3\",\"F7:theta_or_mcid\",\"F8:zoffs\",\"F9:tflag\",\"F10:t1\"],\
-\"FORCE\":[\"F1:card_name\",\"F2:sid\",\"F3:g\",\"F4:cid\",\"F5:f\",\"F6:n1\",\"F7:n2\",\"F8:n3\"],\
-\"MOMENT\":[\"F1:card_name\",\"F2:sid\",\"F3:g\",\"F4:cid\",\"F5:m\",\"F6:n1\",\"F7:n2\",\"F8:n3\"],\
-\"CBUSH\":[\"F1:card_name\",\"F2:eid\",\"F3:pid\",\"F4:ga\",\"F5:gb\",\"F6:g0/x1\",\"F7:x2\",\"F8:x3\",\"F9:cid\",\"F10:s\",\"F11:ocid\",\"F12:s1\",\"F13:s2\",\"F14:s3\"],\
-\"PBUSH\":[\"F1:card_name\",\"F2:pid\",\"F3:k1\",\"F4:k2\",\"F5:k3\",\"F6:k4\",\"F7:k5\",\"F8:k6\",\"F9:b1\",\"F10:b2\",\"F11:b3\",\"F12:b4\",\"F13:b5\",\"F14:b6\",\"F15:ge1\",\"F16:ge2\",\"F17:ge3\",\"F18:ge4\",\"F19:ge5\",\"F20:ge6\",\"F21:sa\",\"F22:sb\"],\
-\"PSHELL\":[\"F1:card_name\",\"F2:pid\",\"F3:mid1\",\"F4:t\",\"F5:mid2\",\"F6:twelve_i_over_t3\",\"F7:mid3\",\"F8:ts_over_t\",\"F9:nsm\",\"F10:z1\",\"F11:z2\",\"F12:mid4\"],\
-\"MAT1\":[\"F1:card_name\",\"F2:mid\",\"F3:e\",\"F4:g\",\"F5:nu\",\"F6:rho\",\"F7:a\",\"F8:tref\",\"F9:ge\",\"F10:st\",\"F11:sc\",\"F12:ss\",\"F13:mcsid\"],\
-\"RBE2\":[\"F1:card_name\",\"F2:eid\",\"F3:gn\",\"F4:cm\",\"F5..F(n-1):gm\",\"F(n):alpha (opcional)\"],\
-\"RBE3\":[\"F1:card_name\",\"F2:eid\",\"F3:blank\",\"F4:refgrid\",\"F5:refc\",\"F6..F(n-2):remaining_fields (grupos de peso/componentes/nodos y UM)\",\"F(n-1):ALPHA (marcador opcional)\",\"F(n):alpha (valor opcional)\"],\
-\"HMMOVE\":[\"F1:card_name\",\"F2:collector_id\",\"F3..F(n):IDs y rangos de elementos\"],\
-\"INCLUDE\":[\"F1:card_name\",\"F2:target\"],\
-\"BEGIN BULK\":[],\
-\"ENDDATA\":[]\
-}\
+]
 }"
     .to_string()
 }
@@ -632,8 +796,22 @@ fn serialize_opt_f64(value: Option<f64>) -> String {
 
 fn serialize_opt_string(value: Option<&str>) -> String {
     value
-        .map(|v| format!("\"{}\"", escape(v)))
+        .map(serialize_json_string)
         .unwrap_or_else(|| "null".to_string())
+}
+
+fn serialize_opt_string_array(values: &[Option<String>]) -> String {
+    let values = values
+        .iter()
+        .map(|value| {
+            value
+                .as_deref()
+                .map(serialize_json_string)
+                .unwrap_or_else(|| "null".to_string())
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    format!("[{values}]")
 }
 
 fn serialize_string_array(values: &[String]) -> String {
@@ -660,63 +838,89 @@ fn serialize_usize_array(values: &[usize]) -> String {
 }
 
 fn serialize_file_compact(file: &FileNode) -> String {
-    format!(
-        "{{\"id\":\"{}\",\"name\":\"{}\",\"path\":\"{}\",\"extension\":{},\"size\":{},\"modified_unix_secs\":{},\"changed_since_last_scan\":{},\"category\":\"{}\",\"solver_hint\":\"{}\"}}",
-        escape(&file.id),
-        escape(&file.name),
-        escape(&file.path.display().to_string()),
-        file.extension
-            .as_ref()
-            .map(|v| format!("\"{}\"", escape(v)))
-            .unwrap_or_else(|| "null".to_string()),
-        file.size,
-        file.modified_unix_secs,
-        if file.changed_since_last_scan {
-            "true"
-        } else {
-            "false"
-        },
-        file_category_label(&file.category),
-        solver_label(&file.solver_hint)
-    )
+    serialize_json_object(vec![
+        (
+            "category".to_string(),
+            serialize_json_string(file_category_label(&file.category)),
+        ),
+        (
+            "changed_since_last_scan".to_string(),
+            file.changed_since_last_scan.to_string(),
+        ),
+        (
+            "extension".to_string(),
+            file.extension
+                .as_deref()
+                .map(serialize_json_string)
+                .unwrap_or_else(|| "null".to_string()),
+        ),
+        ("id".to_string(), serialize_json_string(&file.id)),
+        (
+            "modified_unix_secs".to_string(),
+            file.modified_unix_secs.to_string(),
+        ),
+        ("name".to_string(), serialize_json_string(&file.name)),
+        (
+            "path".to_string(),
+            serialize_json_string(&file.path.display().to_string()),
+        ),
+        ("size".to_string(), file.size.to_string()),
+        (
+            "solver_hint".to_string(),
+            serialize_json_string(solver_label(&file.solver_hint)),
+        ),
+    ])
 }
 
 fn serialize_dep_compact(dep: &DependencyEdge) -> String {
-    format!(
-        "{{\"id\":\"{}\",\"from_file_id\":\"{}\",\"to_file_id\":\"{}\",\"reference\":\"{}\"}}",
-        escape(&dep.id),
-        escape(&dep.from_file_id),
-        escape(&dep.to_file_id),
-        escape(&dep.reference)
-    )
+    serialize_json_object(vec![
+        (
+            "from_file_id".to_string(),
+            serialize_json_string(&dep.from_file_id),
+        ),
+        ("id".to_string(), serialize_json_string(&dep.id)),
+        (
+            "reference".to_string(),
+            serialize_json_string(&dep.reference),
+        ),
+        (
+            "to_file_id".to_string(),
+            serialize_json_string(&dep.to_file_id),
+        ),
+    ])
 }
 
 fn serialize_unresolved_reference_compact(reference: &UnresolvedReference) -> String {
-    format!(
-        "{{\"id\":\"{}\",\"file_id\":\"{}\",\"reference\":\"{}\"}}",
-        escape(&reference.id),
-        escape(&reference.file_id),
-        escape(&reference.reference)
-    )
+    serialize_json_object(vec![
+        (
+            "file_id".to_string(),
+            serialize_json_string(&reference.file_id),
+        ),
+        ("id".to_string(), serialize_json_string(&reference.id)),
+        (
+            "reference".to_string(),
+            serialize_json_string(&reference.reference),
+        ),
+    ])
 }
 
 fn serialize_model_compact(model: &Model) -> String {
-    let mut out = String::new();
-    out.push_str(&format!(
-        "{{\"id\":\"{}\",\"name\":\"{}\",\"root_file_id\":\"{}\",\"solver\":\"{}\",\"file_ids\":[",
-        escape(&model.id),
-        escape(&model.name),
-        escape(&model.root_file_id),
-        solver_label(&model.solver)
-    ));
-    for (i, file_id) in model.file_ids.iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        out.push_str(&format!("\"{}\"", escape(file_id)));
-    }
-    out.push_str("]}");
-    out
+    serialize_json_object(vec![
+        (
+            "file_ids".to_string(),
+            serialize_string_array(&model.file_ids),
+        ),
+        ("id".to_string(), serialize_json_string(&model.id)),
+        ("name".to_string(), serialize_json_string(&model.name)),
+        (
+            "root_file_id".to_string(),
+            serialize_json_string(&model.root_file_id),
+        ),
+        (
+            "solver".to_string(),
+            serialize_json_string(solver_label(&model.solver)),
+        ),
+    ])
 }
 
 fn serialize_pretty(content: &ModelContent) -> String {
@@ -814,11 +1018,11 @@ mod tests {
         serialize_optistruct_item_compact,
     };
     use crate::model::{
-        BeginBulkCard, DependencyEdge, DirectoryNode, FileCategory, FileNode,
-        HyperMeshCommentFields, Model, ModelContent, OptiStructCardCount, OptiStructCardItem,
-        OptiStructCardKind, OptiStructCollector, OptiStructCommentKind, OptiStructFileSummary,
-        OptiStructItem, OptiStructLocation, OptiStructModelSummary, SCHEMA_VERSION, SolverKind,
-        UnresolvedReference,
+        BeginBulkCard, DependencyEdge, DirectoryNode, ElementQuality, FileCategory, FileNode,
+        HMNameCommentFields, HyperMeshCommentFields, Model, ModelContent, OptiStructCardCount,
+        OptiStructCardItem, OptiStructCardKind, OptiStructCollector, OptiStructCommentKind,
+        OptiStructFileSummary, OptiStructItem, OptiStructLocation, OptiStructModelSummary,
+        SCHEMA_VERSION, SolverKind, UnresolvedReference,
     };
     use std::path::PathBuf;
 
@@ -838,11 +1042,112 @@ mod tests {
         lines.join("\n")
     }
 
+    fn object_keys(json: &str) -> Vec<String> {
+        fn skip_whitespace(bytes: &[u8], mut index: usize) -> usize {
+            while bytes.get(index).is_some_and(u8::is_ascii_whitespace) {
+                index += 1;
+            }
+            index
+        }
+
+        fn skip_string(bytes: &[u8], mut index: usize) -> usize {
+            assert_eq!(bytes[index], b'"');
+            index += 1;
+            while index < bytes.len() {
+                match bytes[index] {
+                    b'\\' => index += 2,
+                    b'"' => return index + 1,
+                    _ => index += 1,
+                }
+            }
+            panic!("unterminated JSON string");
+        }
+
+        fn skip_value(bytes: &[u8], index: usize) -> usize {
+            let index = skip_whitespace(bytes, index);
+            match bytes[index] {
+                b'"' => skip_string(bytes, index),
+                b'{' | b'[' => {
+                    let mut expected = vec![if bytes[index] == b'{' { b'}' } else { b']' }];
+                    let mut cursor = index + 1;
+                    while let Some(&byte) = bytes.get(cursor) {
+                        match byte {
+                            b'"' => cursor = skip_string(bytes, cursor),
+                            b'{' => {
+                                expected.push(b'}');
+                                cursor += 1;
+                            }
+                            b'[' => {
+                                expected.push(b']');
+                                cursor += 1;
+                            }
+                            b'}' | b']' => {
+                                assert_eq!(expected.pop(), Some(byte));
+                                cursor += 1;
+                                if expected.is_empty() {
+                                    return cursor;
+                                }
+                            }
+                            _ => cursor += 1,
+                        }
+                    }
+                    panic!("unterminated JSON object or array");
+                }
+                _ => {
+                    let mut cursor = index;
+                    while bytes
+                        .get(cursor)
+                        .is_some_and(|byte| !matches!(byte, b',' | b'}'))
+                    {
+                        cursor += 1;
+                    }
+                    cursor
+                }
+            }
+        }
+
+        let bytes = json.as_bytes();
+        let mut index = skip_whitespace(bytes, 0);
+        assert_eq!(bytes[index], b'{');
+        index += 1;
+        let mut keys = Vec::new();
+        loop {
+            index = skip_whitespace(bytes, index);
+            if bytes[index] == b'}' {
+                return keys;
+            }
+            let key_start = index + 1;
+            index = skip_string(bytes, index);
+            keys.push(String::from_utf8_lossy(&bytes[key_start..index - 1]).into_owned());
+            index = skip_whitespace(bytes, index);
+            assert_eq!(bytes[index], b':');
+            index = skip_value(bytes, index + 1);
+            index = skip_whitespace(bytes, index);
+            if bytes[index] == b',' {
+                index += 1;
+            } else {
+                assert_eq!(bytes[index], b'}');
+                return keys;
+            }
+        }
+    }
+
+    fn assert_alphabetical_fields(json: &str) {
+        let keys = object_keys(json);
+        let mut sorted = keys.clone();
+        sorted.sort();
+        assert_eq!(
+            keys, sorted,
+            "JSON object keys should be alphabetical: {json}"
+        );
+    }
+
     fn sample_content() -> ModelContent {
+        let model_file_path = PathBuf::from("C:\\models\\main.fem");
         let location = OptiStructLocation {
             file_id: "file-1".to_string(),
             file_name: "main.fem".to_string(),
-            file_path: PathBuf::from("main.fem"),
+            file_path: model_file_path.clone(),
             start_line: 1,
             end_line: 1,
             ordinal: 1,
@@ -859,7 +1164,7 @@ mod tests {
             files: vec![FileNode {
                 id: "file-1".to_string(),
                 name: "main.fem".to_string(),
-                path: PathBuf::from("main.fem"),
+                path: model_file_path.clone(),
                 extension: Some("fem".to_string()),
                 size: 10,
                 modified_unix_secs: 1,
@@ -883,6 +1188,8 @@ mod tests {
                 location: location.clone(),
                 text: "BEGIN BULK".to_string(),
                 card_name: "BEGIN BULK".to_string(),
+                grid_internal_ids: None,
+                quality: None,
                 long_format: false,
                 fields: Vec::new(),
                 kind: OptiStructCardKind::BeginBulk(BeginBulkCard),
@@ -895,7 +1202,7 @@ mod tests {
                 name: "panel".to_string(),
                 file_id: "file-1".to_string(),
                 file_name: "main.fem".to_string(),
-                file_path: PathBuf::from("main.fem"),
+                file_path: model_file_path.clone(),
                 line_definition: 1,
                 line_instance: vec![2, 3],
                 line_population: vec![4],
@@ -904,7 +1211,7 @@ mod tests {
             optistruct_file_summaries: vec![OptiStructFileSummary {
                 file_id: "file-1".to_string(),
                 file_name: "main.fem".to_string(),
-                file_path: PathBuf::from("main.fem"),
+                file_path: model_file_path,
                 total_non_empty_lines: 1,
                 covered_non_empty_lines: 1,
                 line_coverage_ok: true,
@@ -956,29 +1263,77 @@ mod tests {
     }
 
     #[test]
-    fn schema_v2_4_collections_are_indexed_by_id_and_card_counts_by_name() {
+    fn collections_remain_id_keyed_with_card_counts_by_name() {
         let json = serialize_compact(&sample_content());
 
         assert!(json.contains("\"directories\":{\"dir-1\":{\"id\":\"dir-1\""));
-        assert!(json.contains("\"files\":{\"file-1\":{\"id\":\"file-1\""));
-        assert!(json.contains("\"dependencies\":{\"dep-1\":{\"id\":\"dep-1\""));
         assert!(json.contains(
-            "\"unresolved_references\":{\"unresolved-1\":{\"id\":\"unresolved-1\",\"file_id\":\"file-1\",\"reference\":\"missing.fem\"}"
+            "\"files\":{\"file-1\":{\"category\":\"Model\",\"changed_since_last_scan\":false,\"extension\":\"fem\",\"id\":\"file-1\""
         ));
-        assert!(json.contains("\"optistruct_items\":{\"item-1\":{\"id\":\"item-1\""));
         assert!(json.contains(
-            "\"optistruct_collectors\":{\"collector-1\":{\"id\":\"collector-1\",\"model_id\":\"model-1\",\"collector_type\":\"COMP\",\"collector_id\":\"1\",\"name\":\"panel\",\"file_id\":\"file-1\",\"file_name\":\"main.fem\",\"file_path\":\"main.fem\",\"line_definition\":1,\"line_instance\":[2,3],\"line_population\":[4]"
+            "\"dependencies\":{\"dep-1\":{\"from_file_id\":\"file-1\",\"id\":\"dep-1\",\"reference\":\"submodel.fem\",\"to_file_id\":\"file-2\"}"
+        ));
+        assert!(json.contains(
+            "\"unresolved_references\":{\"unresolved-1\":{\"file_id\":\"file-1\",\"id\":\"unresolved-1\",\"reference\":\"missing.fem\"}"
+        ));
+        assert!(json.contains(
+            "\"optistruct_items\":{\"item-1\":{\"attributes\":{},\"card_name\":\"BEGIN BULK\",\"fields\":[],\"id\":\"item-1\""
+        ));
+        assert!(json.contains(
+            "\"optistruct_collectors\":{\"collector-1\":{\"collector_id\":\"1\",\"collector_type\":\"COMP\",\"file_id\":\"file-1\",\"file_name\":\"main.fem\",\"file_path\":\"C:\\\\models\\\\main.fem\",\"id\":\"collector-1\""
         ));
         assert!(json.contains("\"item_ids\":[\"item-1\"]"));
         assert!(json.contains(
-            "\"optistruct_file_summaries\":{\"file-1\":{\"id\":\"file-1\",\"file_id\":\"file-1\""
+            "\"optistruct_file_summaries\":{\"file-1\":{\"card_counts\":{\"BEGIN BULK\":1},\"card_items\":1,\"comment_items\":0"
         ));
         assert!(json.contains(
-            "\"optistruct_model_summaries\":{\"model-1\":{\"id\":\"model-1\",\"model_id\":\"model-1\""
+            "\"optistruct_model_summaries\":{\"model-1\":{\"card_counts\":{\"BEGIN BULK\":1},\"card_items\":1,\"comment_items\":0"
         ));
         assert!(json.contains("\"card_counts\":{\"BEGIN BULK\":1}"));
-        assert!(json.contains("\"models\":{\"model-1\":{\"id\":\"model-1\""));
-        assert!(json.contains("\"schema_version\":\"2.0.4\""));
+        assert!(
+            json.contains("\"models\":{\"model-1\":{\"file_ids\":[\"file-1\"],\"id\":\"model-1\"")
+        );
+        assert!(json.contains("\"schema_version\":\"2.0.6\""));
+    }
+
+    #[test]
+    fn entity_json_fields_are_alphabetical_except_card_attributes() {
+        let content = sample_content();
+        assert_alphabetical_fields(&serialize_compact(&content));
+        assert_alphabetical_fields(&super::serialize_json_guide_compact());
+        assert_alphabetical_fields(&super::serialize_file_compact(&content.files[0]));
+        assert_alphabetical_fields(&super::serialize_model_compact(&content.models[0]));
+        assert_alphabetical_fields(&super::serialize_dep_compact(&content.dependencies[0]));
+        assert_alphabetical_fields(&super::serialize_unresolved_reference_compact(
+            &content.unresolved_references[0],
+        ));
+        assert_alphabetical_fields(&super::serialize_optistruct_collector_compact(
+            &content.optistruct_collectors[0],
+        ));
+        assert_alphabetical_fields(&super::serialize_optistruct_file_summary_compact(
+            &content.optistruct_file_summaries[0],
+        ));
+        assert_alphabetical_fields(&super::serialize_optistruct_model_summary_compact(
+            &content.optistruct_model_summaries[0],
+        ));
+        assert_alphabetical_fields(&super::serialize_optistruct_item_compact(
+            &content.optistruct_items[0],
+        ));
+        let OptiStructItem::Card(card) = &content.optistruct_items[0] else {
+            panic!("sample card should exist");
+        };
+        assert_alphabetical_fields(&super::serialize_optistruct_location_compact(
+            &card.location,
+        ));
+        assert_alphabetical_fields(&super::serialize_hypermesh_comment_fields(
+            &HyperMeshCommentFields::HMName(HMNameCommentFields {
+                entity_type: Some("COMP".to_string()),
+                id: Some("1".to_string()),
+                name: Some("Panel".to_string()),
+                id_pool: Some("2".to_string()),
+                raw_fields: vec!["COMP".to_string(), "1".to_string()],
+            }),
+        ));
     }
 
     #[test]
@@ -1051,6 +1406,67 @@ mod tests {
     }
 
     #[test]
+    fn serializes_quality_next_to_card_name_only_when_available() {
+        let mut items = crate::optistruct::parse_file_items(
+            "quality",
+            &PathBuf::from("quality.fem"),
+            "CQUAD4  20      1       1       2       3       4\nBEGIN BULK",
+        );
+        let quad = items
+            .iter_mut()
+            .find_map(|item| match item {
+                OptiStructItem::Card(card) if card.card_name == "CQUAD4" => Some(card),
+                _ => None,
+            })
+            .expect("quad card should be parsed");
+        quad.grid_internal_ids = Some(vec![
+            Some("grid-1".to_string()),
+            Some("grid-2".to_string()),
+            Some("grid-3".to_string()),
+            Some("grid-4".to_string()),
+        ]);
+        quad.quality = Some(ElementQuality {
+            aspect_ratio: 1.5,
+            warpage: Some(0.0),
+            skew: 0.0,
+            min_angle: 90.0,
+            max_angle: 90.0,
+        });
+        let quality_json =
+            super::serialize_element_quality(quad.quality.as_ref().expect("quality should be set"));
+
+        let quad_json = items
+            .iter()
+            .find_map(|item| match item {
+                OptiStructItem::Card(card) if card.card_name == "CQUAD4" => {
+                    Some(serialize_optistruct_item_compact(item))
+                }
+                _ => None,
+            })
+            .expect("quad card should serialize");
+        assert_alphabetical_fields(&quad_json);
+        assert_alphabetical_fields(&quality_json);
+        let begin_bulk_json = items
+            .iter()
+            .find_map(|item| match item {
+                OptiStructItem::Card(card) if card.card_name == "BEGIN BULK" => {
+                    Some(serialize_optistruct_item_compact(item))
+                }
+                _ => None,
+            })
+            .expect("BEGIN BULK card should serialize");
+
+        assert!(
+            quad_json
+                .contains("\"grid_internal_ids\":[\"grid-1\",\"grid-2\",\"grid-3\",\"grid-4\"]")
+        );
+        assert!(quad_json.contains(
+            "\"quality\":{\"aspect_ratio\":1.5,\"max_angle\":90,\"min_angle\":90,\"skew\":0,\"warpage\":0}"
+        ));
+        assert!(!begin_bulk_json.contains("\"quality\":"));
+    }
+
+    #[test]
     fn hmmove_is_serialized_as_a_comment_only() {
         let items = crate::optistruct::parse_file_items(
             "file:hmmove",
@@ -1087,7 +1503,7 @@ mod tests {
 
     #[test]
     fn schema_version_is_reviewed_with_contract_marker() {
-        let approved_versions = [("2.0.4", SCHEMA_CONTRACT_MARKER)];
+        let approved_versions = [("2.0.6", SCHEMA_CONTRACT_MARKER)];
         assert!(
             approved_versions
                 .iter()

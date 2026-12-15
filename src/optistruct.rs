@@ -118,6 +118,8 @@ pub fn parse_file_items(file_id: &str, file_path: &Path, content: &str) -> Vec<O
                     location,
                     text: card.text,
                     card_name: card.name.clone(),
+                    grid_internal_ids: None,
+                    quality: None,
                     long_format: card.long_format,
                     fields: card.fields,
                     kind,

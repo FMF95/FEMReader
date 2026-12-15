@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 // JSON contract version. Bump this when output schema changes (keys, structure, semantics).
-pub const SCHEMA_VERSION: &str = "2.0.4";
+pub const SCHEMA_VERSION: &str = "2.0.6";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SolverKind {
@@ -332,9 +332,20 @@ pub struct OptiStructCardItem {
     pub location: OptiStructLocation,
     pub text: String,
     pub card_name: String,
+    pub grid_internal_ids: Option<Vec<Option<String>>>,
+    pub quality: Option<ElementQuality>,
     pub long_format: bool,
     pub fields: Vec<String>,
     pub kind: OptiStructCardKind,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ElementQuality {
+    pub aspect_ratio: f64,
+    pub warpage: Option<f64>,
+    pub skew: f64,
+    pub min_angle: f64,
+    pub max_angle: f64,
 }
 
 #[derive(Debug, Clone, PartialEq)]

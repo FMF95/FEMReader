@@ -23,6 +23,7 @@ La meta es poder ampliar reglas de parsing/solver y salidas sin duplicar lógica
 - `assembler.rs`: agrupa archivos conectados en modelos (`Model`).
 - `solver.rs`: trait de adaptadores + implementaciones iniciales (Nastran/OptiStruct/Abaqus).
 - `optistruct.rs`: parser de tarjetas OptiStruct (campos, continuaciones, comentarios y tipado de tarjetas clave).
+- `quality.rs`: cálculo de métricas geométricas para CQUAD4 y CTRIA3.
 - `serializer.rs`: serialización JSON compacta o pretty.
 - `cache.rs`: cache incremental por path, tamaño y fecha de modificación.
 - `pipeline.rs`: orquestación scanner -> dependency -> assembler -> serializer.
@@ -46,6 +47,7 @@ La meta es poder ampliar reglas de parsing/solver y salidas sin duplicar lógica
    - construcción de `DependencyGraph`.
 3. **Assembler** (`DefaultModelAssembler`) detecta raíces del grafo y arma modelos solo con archivos `Model`.
    - genera IDs únicos para `Model.id` (hash estable sin prefijos visibles).
+   - calcula quality de CQUAD4/CTRIA3 después de resolver los GRID del modelo, incluidos archivos INCLUDE.
    - agrega resumen OptiStruct por modelo (`optistruct_model_summaries`) a partir de los resúmenes por archivo.
    - agrupa definiciones `$HMNAME COMP` con las referencias `$HMMOVE` en `optistruct_collectors`.
 4. **Serializer** (`JsonSerializer`) genera JSON de salida.
@@ -58,6 +60,18 @@ La meta es poder ampliar reglas de parsing/solver y salidas sin duplicar lógica
 - Si cambia el contrato (keys/estructura/semántica), se debe actualizar `SCHEMA_VERSION`.
 - Desde `2.0.0`, las secciones de entidades indexables se serializan como objetos keyed por `id`; `card_counts` usa `card_name` como clave. Las referencias sin resolver incluyen `id`, `file_id` y `reference`. Las colecciones cuyo orden importa siguen siendo listas.
 - `serializer.rs` incluye un test de guardia de contrato para forzar revisión explícita cuando se modifican aspectos críticos del esquema.
+
+### Calidad geométrica OptiStruct
+
+Las tarjetas CQUAD4 y CTRIA3 reciben `quality` junto a `card_name` cuando todos sus GRID tienen coordenadas válidas en el sistema básico (CP=0) y la geometría no es degenerada. CQUAD4 informa `aspect_ratio` (arista máxima/mínima), `warpage` (ángulo entre las normales de las dos mitades divididas por G1-G3), `skew` (máxima desviación del ángulo ideal de 90 grados) y ángulos mínimo/máximo. CTRIA3 informa `aspect_ratio` (arista máxima al cuadrado dividida por dos veces el área), `skew` (máxima desviación de 60 grados) y ángulos mínimo/máximo. Los ángulos y la warpage se expresan en grados.
+
+Las tarjetas CQUAD4, CTRIA3, CBUSH, RBE2 y RBE3 también reciben `grid_internal_ids`, una lista alineada con el orden de conectividad de la tarjeta y con los IDs internos (`OptiStructCardItem.id`) de sus GRID. Se construye un índice inverso por modelo para no buscar cada GRID recorriendo todas las tarjetas; referencias ausentes o ambiguas se serializan como `null`. En RBE3 se incluye la lista solo cuando sus grupos de nodos se pueden interpretar sin ambigüedad.
+
+Los config IDs excluidos por los scripts son 1 Mass, 2 Plot, 3 Weld, 5 Rigid, 21 Spring, 22 Joint, 55 Rigidlink, 56 RBE3, 60 Bar2, 61 Rod, 63 Bar3, 70 Gap, 123 Main3, 124 Main4, 133 Secondary3, 134 Secondary4 y 135 Secondary1. No incluyen 103 Tria3 (CTRIA3) ni 104 Quad4 (CQUAD4).
+
+No se emiten aún `jacobian`, `chordal_deviation` ni `taper`: los scripts de referencia delegan esas convenciones a la API de HyperMesh y no definen sus fórmulas.
+
+Las claves de los objetos JSON se ordenan alfabéticamente; se conserva el orden previo dentro de `attributes` de las tarjetas.
 
 ### Puntos de entrada de lectura de archivos
 
