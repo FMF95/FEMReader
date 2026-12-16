@@ -2,8 +2,8 @@ use crate::dependency::DependencyGraph;
 use crate::ids::stable_id;
 use crate::model::{
     FileCategory, HyperMeshCommentFields, Model, ModelContent, OptiStructCardCount,
-    OptiStructCardKind, OptiStructCollector, OptiStructItem, OptiStructModelSummary,
-    SCHEMA_VERSION, SolverKind,
+    OptiStructCardKind, OptiStructCollector, OptiStructCollectorQuality, OptiStructItem,
+    OptiStructModelSummary, SCHEMA_VERSION, SolverKind,
 };
 use crate::optistruct::hmmove_element_fields_with_lines;
 use crate::quality::populate_element_data;
@@ -144,6 +144,10 @@ fn build_optistruct_collectors(
     models: &[Model],
     items: &[OptiStructItem],
 ) -> Vec<OptiStructCollector> {
+    let items_by_id = items
+        .iter()
+        .map(|item| (optistruct_item_id(item), item))
+        .collect::<HashMap<_, _>>();
     let mut collectors = Vec::new();
 
     for model in models {
@@ -250,7 +254,8 @@ fn build_optistruct_collectors(
             let item_ids = indexed_item_ids
                 .into_iter()
                 .map(|(_, item_id)| item_id)
-                .collect();
+                .collect::<Vec<_>>();
+            let quality = aggregate_collector_quality(&item_ids, &items_by_id);
 
             collectors.push(OptiStructCollector {
                 id: stable_id(
@@ -268,11 +273,80 @@ fn build_optistruct_collectors(
                 line_instance: builder.line_instance,
                 line_population: line_population.into_iter().collect(),
                 item_ids,
+                quality,
             });
         }
     }
 
     collectors
+}
+
+fn aggregate_collector_quality(
+    item_ids: &[String],
+    items_by_id: &HashMap<&str, &OptiStructItem>,
+) -> Option<OptiStructCollectorQuality> {
+    let mut quality_summary: Option<OptiStructCollectorQuality> = None;
+    let mut triangle_item_count = 0usize;
+    let mut quad_item_count = 0usize;
+
+    for item_id in item_ids {
+        let Some(OptiStructItem::Card(card)) = items_by_id.get(item_id.as_str()).copied() else {
+            continue;
+        };
+        let card_name = card.card_name.to_ascii_uppercase();
+        if card_name.starts_with("CTRIA") {
+            triangle_item_count += 1;
+        } else if card_name.starts_with("CQUAD") {
+            quad_item_count += 1;
+        }
+        let Some(quality) = card.quality.as_ref() else {
+            continue;
+        };
+
+        if let Some(summary) = &mut quality_summary {
+            summary.aspect_ratio = summary.aspect_ratio.max(quality.aspect_ratio);
+            summary.chordal_deviation = summary.chordal_deviation.max(quality.chordal_deviation);
+            summary.jacobian = summary.jacobian.min(quality.jacobian);
+            summary.taper = summary.taper.max(quality.taper);
+            summary.warpage = match (summary.warpage, quality.warpage) {
+                (Some(previous), Some(current)) => Some(previous.max(current)),
+                (None, Some(current)) => Some(current),
+                (previous, None) => previous,
+            };
+            summary.skew = summary.skew.max(quality.skew);
+            summary.min_angle = summary.min_angle.min(quality.min_angle);
+            summary.max_angle = summary.max_angle.max(quality.max_angle);
+        } else {
+            quality_summary = Some(OptiStructCollectorQuality {
+                aspect_ratio: quality.aspect_ratio,
+                chordal_deviation: quality.chordal_deviation,
+                jacobian: quality.jacobian,
+                taper: quality.taper,
+                warpage: quality.warpage,
+                skew: quality.skew,
+                min_angle: quality.min_angle,
+                max_angle: quality.max_angle,
+                percentage_of_tria: 0.0,
+            });
+        }
+    }
+
+    let mut quality_summary = quality_summary?;
+    let triangle_and_quad_count = triangle_item_count + quad_item_count;
+    quality_summary.percentage_of_tria = if triangle_and_quad_count == 0 {
+        0.0
+    } else {
+        triangle_item_count as f64 * 100.0 / triangle_and_quad_count as f64
+    };
+    Some(quality_summary)
+}
+
+fn optistruct_item_id(item: &OptiStructItem) -> &str {
+    match item {
+        OptiStructItem::Comment(comment) => &comment.id,
+        OptiStructItem::Text(text) => &text.id,
+        OptiStructItem::Card(card) => &card.id,
+    }
 }
 
 fn optistruct_item_file_id(item: &OptiStructItem) -> &str {
@@ -455,8 +529,79 @@ fn build_optistruct_model_summaries(
 
 #[cfg(test)]
 mod tests {
-    use super::parse_hmmove_element_ranges;
-    use crate::optistruct::hmmove_element_fields_with_lines;
+    use super::{build_optistruct_collectors, parse_hmmove_element_ranges};
+    use crate::model::{ElementQuality, Model, OptiStructCardKind, OptiStructItem, SolverKind};
+    use crate::optistruct::{hmmove_element_fields_with_lines, parse_file_items};
+    use std::path::Path;
+
+    #[test]
+    fn collector_quality_aggregates_worst_values_from_quality_items() {
+        let mut items = parse_file_items(
+            "file-1",
+            Path::new("model.fem"),
+            concat!(
+                "$HMNAME COMP 1\"component\" MAIN\n",
+                "$HMMOVE        1\n",
+                "$            10THRU         12\n",
+                "CTRIA3  10      1       1       2       3\n",
+                "CQUAD4  11      1       1       2       3       4\n",
+                "CTRIA3  12      1       1       2       3\n"
+            ),
+        );
+        for item in &mut items {
+            let OptiStructItem::Card(card) = item else {
+                continue;
+            };
+            card.quality = match &card.kind {
+                OptiStructCardKind::Ctria3(tria) if tria.id == Some(10) => Some(ElementQuality {
+                    aspect_ratio: 2.0,
+                    chordal_deviation: 0.1,
+                    jacobian: 0.8,
+                    taper: 0.1,
+                    warpage: None,
+                    skew: 12.0,
+                    min_angle: 40.0,
+                    max_angle: 100.0,
+                }),
+                OptiStructCardKind::Cquad4(quad) if quad.id == Some(11) => Some(ElementQuality {
+                    aspect_ratio: 3.0,
+                    chordal_deviation: 0.3,
+                    jacobian: 0.6,
+                    taper: 0.4,
+                    warpage: Some(15.0),
+                    skew: 20.0,
+                    min_angle: 30.0,
+                    max_angle: 110.0,
+                }),
+                _ => None,
+            };
+        }
+
+        let models = [Model {
+            id: "model-1".to_string(),
+            name: "model".to_string(),
+            root_file_id: "file-1".to_string(),
+            file_ids: vec!["file-1".to_string()],
+            solver: SolverKind::OptiStruct,
+        }];
+        let collectors = build_optistruct_collectors(&models, &items);
+        assert_eq!(collectors.len(), 1);
+        assert_eq!(collectors[0].item_ids.len(), 3);
+
+        let quality = collectors[0]
+            .quality
+            .as_ref()
+            .expect("collector should aggregate the two items with quality");
+        assert_eq!(quality.aspect_ratio, 3.0);
+        assert_eq!(quality.chordal_deviation, 0.3);
+        assert_eq!(quality.jacobian, 0.6);
+        assert_eq!(quality.taper, 0.4);
+        assert_eq!(quality.warpage, Some(15.0));
+        assert_eq!(quality.skew, 20.0);
+        assert_eq!(quality.min_angle, 30.0);
+        assert_eq!(quality.max_angle, 110.0);
+        assert!((quality.percentage_of_tria - 200.0 / 3.0).abs() < 1e-10);
+    }
 
     #[test]
     fn hmmove_element_ranges_keep_their_source_lines() {

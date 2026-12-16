@@ -631,7 +631,25 @@ fn field_i64(fields: &[String], index: usize) -> Option<i64> {
 }
 
 fn field_f64(fields: &[String], index: usize) -> Option<f64> {
-    field_string(fields, index).and_then(|value| value.parse::<f64>().ok())
+    field_string(fields, index).and_then(|value| parse_nastran_f64(&value))
+}
+
+fn parse_nastran_f64(value: &str) -> Option<f64> {
+    let value = value.trim();
+    let normalized = value.replace('D', "E").replace('d', "E");
+    if let Ok(value) = normalized.parse::<f64>() {
+        return Some(value);
+    }
+
+    let exponent_start = value
+        .char_indices()
+        .skip(1)
+        .find_map(|(index, ch)| matches!(ch, '+' | '-').then_some(index))?;
+    let (mantissa, exponent) = value.split_at(exponent_start);
+    if exponent.len() == 1 || !exponent[1..].bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    format!("{mantissa}E{exponent}").parse().ok()
 }
 
 fn parse_include_target(fields: &[String]) -> Option<String> {
@@ -1158,6 +1176,25 @@ ENDDATA
         } else {
             panic!("GRID card expected");
         }
+    }
+
+    #[test]
+    fn parses_nastran_compact_and_double_precision_exponents() {
+        let items = parse_file_items(
+            "file:compact-exponents",
+            Path::new("compact-exponents.fem"),
+            &short_card("GRID", &["25", "", "3.9808-2", "-.5+1", "1.2D-3"]),
+        );
+        let OptiStructItem::Card(card) = &items[0] else {
+            panic!("GRID card expected");
+        };
+        let OptiStructCardKind::Grid(grid) = &card.kind else {
+            panic!("GRID kind expected");
+        };
+
+        assert_eq!(grid.x1, Some(0.039808));
+        assert_eq!(grid.x2, Some(-5.0));
+        assert_eq!(grid.x3, Some(0.0012));
     }
 
     #[test]

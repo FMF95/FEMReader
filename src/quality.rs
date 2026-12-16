@@ -636,6 +636,48 @@ mod tests {
     }
 
     #[test]
+    fn calculates_quality_for_shells_using_compact_exponent_grid_coordinates() {
+        let mut items = parse_file_items(
+            "model",
+            Path::new("model.fem"),
+            &[
+                short_card("GRID", &["24", "", "0.0", "0.7", "0.0"]),
+                short_card("GRID", &["25", "", "3.9808-2", "0.5676883", "0.0"]),
+                short_card("GRID", &["26", "", "0.0", "0.5", "0.0"]),
+                short_card("GRID", &["46", "", "0.1785714", "0.5666667", "0.0"]),
+                short_card("GRID", &["48", "", "0.1964286", "0.675", "0.0"]),
+                short_card("GRID", &["55", "", "0.1507374", "0.3856645", "0.0"]),
+                short_card("CTRIA3", &["44", "0", "25", "46", "48"]),
+                short_card("CTRIA3", &["45", "0", "48", "24", "25"]),
+                short_card("CQUAD4", &["34", "0", "26", "55", "46", "25"]),
+            ]
+            .join("\n"),
+        );
+        let model = Model {
+            id: "model".to_string(),
+            name: "model".to_string(),
+            root_file_id: "model".to_string(),
+            file_ids: vec!["model".to_string()],
+            solver: SolverKind::OptiStruct,
+        };
+
+        populate_element_data(&[model], &mut items);
+
+        let quality_shell_count = items
+            .iter()
+            .filter(|item| {
+                matches!(
+                    item,
+                    OptiStructItem::Card(card)
+                        if matches!(card.card_name.as_str(), "CTRIA3" | "CQUAD4")
+                            && card.quality.is_some()
+                )
+            })
+            .count();
+        assert_eq!(quality_shell_count, 3);
+    }
+
+    #[test]
     fn computes_triangle_aspect_and_skew_from_triangle_ideal_angle() {
         let mut items = parse_file_items(
             "model",

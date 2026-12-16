@@ -3,9 +3,10 @@ use crate::model::{
     FileCategory, FileNode, ForceCard, GridCard, HMDPrpCommentFields, HMMoveCommentFields,
     HMNameCommentFields, HWColorCommentFields, HyperMeshCommentFields, IncludeCard, Mat1Card,
     Model, ModelContent, MomentCard, OptiStructCardCount, OptiStructCardItem, OptiStructCardKind,
-    OptiStructCollector, OptiStructCommentItem, OptiStructCommentKind, OptiStructFileSummary,
-    OptiStructItem, OptiStructLocation, OptiStructModelSummary, OptiStructTextItem, PbushCard,
-    PshellCard, Rbe2Card, Rbe3Card, SolverKind, UnknownCard, UnresolvedReference,
+    OptiStructCollector, OptiStructCollectorQuality, OptiStructCommentItem, OptiStructCommentKind,
+    OptiStructFileSummary, OptiStructItem, OptiStructLocation, OptiStructModelSummary,
+    OptiStructTextItem, PbushCard, PshellCard, Rbe2Card, Rbe3Card, SolverKind, UnknownCard,
+    UnresolvedReference,
 };
 
 pub trait Serializer {
@@ -30,7 +31,7 @@ impl Serializer for JsonSerializer {
 const SCHEMA_CONTRACT_MARKER: &str = concat!(
     "card-text-key:text|begin-bulk:no-fields|enddata:no-fields|id-keyed-objects|optistruct-collectors:COMP-HMMOVE-source-lines|",
     "card-counts:object|unresolved-reference-entities|optistruct-card-quality:CQUAD4-CTRIA3|grid-internal-ids:element-connectivity|",
-    "element-quality:center-normalized-jacobian|id-keyed-collections:source-order|alphabetical-json-fields"
+    "element-quality:center-normalized-jacobian|grid-compact-exponents|collector-quality:worst-item-checks-percentage-of-shell-members|id-keyed-collections:source-order|alphabetical-json-fields"
 );
 
 #[cfg(test)]
@@ -203,7 +204,7 @@ fn serialize_optistruct_item_compact(item: &OptiStructItem) -> String {
 }
 
 fn serialize_optistruct_collector_compact(collector: &OptiStructCollector) -> String {
-    serialize_json_object(vec![
+    let mut fields = vec![
         (
             "collector_id".to_string(),
             serialize_json_string(&collector.collector_id),
@@ -246,7 +247,37 @@ fn serialize_optistruct_collector_compact(collector: &OptiStructCollector) -> St
             serialize_json_string(&collector.model_id),
         ),
         ("name".to_string(), serialize_json_string(&collector.name)),
-    ])
+    ];
+    if let Some(quality) = &collector.quality {
+        fields.push((
+            "quality".to_string(),
+            serialize_optistruct_collector_quality(quality),
+        ));
+    }
+    serialize_json_object(fields)
+}
+
+fn serialize_optistruct_collector_quality(quality: &OptiStructCollectorQuality) -> String {
+    let mut fields = vec![
+        ("aspect_ratio".to_string(), quality.aspect_ratio.to_string()),
+        (
+            "chordal_deviation".to_string(),
+            quality.chordal_deviation.to_string(),
+        ),
+        ("jacobian".to_string(), quality.jacobian.to_string()),
+        ("max_angle".to_string(), quality.max_angle.to_string()),
+        ("min_angle".to_string(), quality.min_angle.to_string()),
+        (
+            "percentage_of_tria".to_string(),
+            quality.percentage_of_tria.to_string(),
+        ),
+        ("skew".to_string(), quality.skew.to_string()),
+        ("taper".to_string(), quality.taper.to_string()),
+    ];
+    if let Some(warpage) = quality.warpage {
+        fields.push(("warpage".to_string(), warpage.to_string()));
+    }
+    serialize_json_object(fields)
 }
 
 fn serialize_optistruct_comment_compact(comment: &OptiStructCommentItem) -> String {
@@ -583,7 +614,7 @@ fn serialize_json_guide_compact() -> String {
 \"optistruct_file_summaries y optistruct_model_summaries conservan el campo id; card_counts es un objeto indexado por card_name\",\
 \"unresolved_references contiene objetos con id, file_id y reference\",\
 \"los objetos indexados por internal ID conservan el orden de sus colecciones fuente; optistruct_items conserva el orden de lectura del archivo; grid_internal_ids conserva los internal IDs de GRID en orden de conectividad y quality aparece en CQUAD4/CTRIA3 cuando sus GRID se resuelven en coordenadas básicas\",\
-\"optistruct_collectors agrupa collectors COMP por modelo; line_definition señala HMNAME, line_instance señala HMMOVE y line_population señala las líneas HMMOVE donde aparecen los IDs/rangos miembro; item_ids referencia las tarjetas miembro en optistruct_items\",\
+\"optistruct_collectors agrupa collectors COMP por modelo; item_ids referencia sus tarjetas en optistruct_items, quality resume los peores checks de los elementos con quality y percentage_of_tria cuenta los CTRIA frente a CTRIA+CQUAD referenciados\",\
 \"optistruct_file_summaries resume conteos por archivo\",\
 \"optistruct_model_summaries resume conteos agregados por modelo\"\
 ]
@@ -1031,9 +1062,9 @@ mod tests {
     use crate::model::{
         BeginBulkCard, DependencyEdge, DirectoryNode, ElementQuality, FileCategory, FileNode,
         HMNameCommentFields, HyperMeshCommentFields, Model, ModelContent, OptiStructCardCount,
-        OptiStructCardItem, OptiStructCardKind, OptiStructCollector, OptiStructCommentKind,
-        OptiStructFileSummary, OptiStructItem, OptiStructLocation, OptiStructModelSummary,
-        SCHEMA_VERSION, SolverKind, UnresolvedReference,
+        OptiStructCardItem, OptiStructCardKind, OptiStructCollector, OptiStructCollectorQuality,
+        OptiStructCommentKind, OptiStructFileSummary, OptiStructItem, OptiStructLocation,
+        OptiStructModelSummary, SCHEMA_VERSION, SolverKind, UnresolvedReference,
     };
     use std::path::PathBuf;
 
@@ -1218,6 +1249,7 @@ mod tests {
                 line_instance: vec![2, 3],
                 line_population: vec![4],
                 item_ids: vec!["item-1".to_string()],
+                quality: None,
             }],
             optistruct_file_summaries: vec![OptiStructFileSummary {
                 file_id: "file-1".to_string(),
@@ -1304,7 +1336,30 @@ mod tests {
         assert!(
             json.contains("\"models\":{\"model-1\":{\"file_ids\":[\"file-1\"],\"id\":\"model-1\"")
         );
-        assert!(json.contains("\"schema_version\":\"2.0.9\""));
+        assert!(json.contains("\"schema_version\":\"2.0.12\""));
+    }
+
+    #[test]
+    fn serializes_collector_quality_summary_when_available() {
+        let mut content = sample_content();
+        content.optistruct_collectors[0].quality = Some(OptiStructCollectorQuality {
+            aspect_ratio: 3.0,
+            chordal_deviation: 0.3,
+            jacobian: 0.6,
+            taper: 0.4,
+            warpage: Some(15.0),
+            skew: 20.0,
+            min_angle: 30.0,
+            max_angle: 110.0,
+            percentage_of_tria: 50.0,
+        });
+
+        let serialized =
+            super::serialize_optistruct_collector_compact(&content.optistruct_collectors[0]);
+        assert_alphabetical_fields(&serialized);
+        assert!(serialized.contains(
+            "\"quality\":{\"aspect_ratio\":3,\"chordal_deviation\":0.3,\"jacobian\":0.6,\"max_angle\":110,\"min_angle\":30,\"percentage_of_tria\":50,\"skew\":20,\"taper\":0.4,\"warpage\":15}"
+        ));
     }
 
     #[test]
@@ -1607,7 +1662,7 @@ mod tests {
 
     #[test]
     fn schema_version_is_reviewed_with_contract_marker() {
-        let approved_versions = [("2.0.9", SCHEMA_CONTRACT_MARKER)];
+        let approved_versions = [("2.0.12", SCHEMA_CONTRACT_MARKER)];
         assert!(
             approved_versions
                 .iter()
