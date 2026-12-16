@@ -291,8 +291,7 @@ fn quad_jacobian(points: [Point3; 4]) -> Option<f64> {
         first_normal[1] + second_normal[1],
         first_normal[2] + second_normal[2],
     ])?;
-    let corner_coordinates = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
-    let determinants = corner_coordinates.map(|(xi, eta)| {
+    let determinant_at = |xi, eta| {
         let d_xi = scale(
             add(
                 scale(subtract(points[1], points[0]), 1.0 - eta),
@@ -308,17 +307,19 @@ fn quad_jacobian(points: [Point3; 4]) -> Option<f64> {
             0.25,
         );
         dot(cross(d_xi, d_eta), reference_normal)
-    });
+    };
+    let corner_coordinates = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
+    let determinants = corner_coordinates.map(|(xi, eta)| determinant_at(xi, eta));
+    let center_determinant = determinant_at(0.0, 0.0);
     if determinants.iter().any(|value| !value.is_finite()) {
         return None;
     }
 
-    let max_determinant = determinants.iter().copied().reduce(f64::max)?;
     let min_determinant = determinants.iter().copied().reduce(f64::min)?;
-    if max_determinant <= 0.0 || min_determinant <= 0.0 {
+    if !center_determinant.is_finite() || center_determinant <= 0.0 || min_determinant <= 0.0 {
         return Some(0.0);
     }
-    Some((min_determinant / max_determinant).clamp(0.0, 1.0))
+    Some((min_determinant / center_determinant).clamp(0.0, 1.0))
 }
 
 fn quad_chordal_deviation(points: [Point3; 4]) -> Option<f64> {
@@ -682,8 +683,9 @@ mod tests {
             [0.0, 1.0, 0.0],
         ])
         .expect("trapezoid quality should be calculable");
-        assert!((trapezoid.jacobian - 0.75).abs() < 1e-12);
+        assert!((trapezoid.jacobian - (6.0 / 7.0)).abs() < 1e-12);
         assert!((trapezoid.taper - (1.0 / 7.0)).abs() < 1e-12);
+        assert!((trapezoid.skew - 26.56505117707799).abs() < 1e-10);
         assert_eq!(trapezoid.chordal_deviation, 0.0);
 
         let warped_quad = super::quad_quality([

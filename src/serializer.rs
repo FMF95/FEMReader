@@ -30,7 +30,7 @@ impl Serializer for JsonSerializer {
 const SCHEMA_CONTRACT_MARKER: &str = concat!(
     "card-text-key:text|begin-bulk:no-fields|enddata:no-fields|id-keyed-objects|optistruct-collectors:COMP-HMMOVE-source-lines|",
     "card-counts:object|unresolved-reference-entities|optistruct-card-quality:CQUAD4-CTRIA3|grid-internal-ids:element-connectivity|",
-    "element-quality:jacobian-chordal-deviation-taper|alphabetical-json-fields"
+    "element-quality:center-normalized-jacobian|id-keyed-collections:source-order|alphabetical-json-fields"
 );
 
 #[cfg(test)]
@@ -39,7 +39,7 @@ fn schema_contract_marker() -> &'static str {
 }
 
 fn serialize_compact(content: &ModelContent) -> String {
-    let directories = serialize_json_object(
+    let directories = serialize_json_object_in_order(
         content
             .directories
             .iter()
@@ -58,21 +58,21 @@ fn serialize_compact(content: &ModelContent) -> String {
             })
             .collect(),
     );
-    let files = serialize_json_object(
+    let files = serialize_json_object_in_order(
         content
             .files
             .iter()
             .map(|file| (file.id.clone(), serialize_file_compact(file)))
             .collect(),
     );
-    let dependencies = serialize_json_object(
+    let dependencies = serialize_json_object_in_order(
         content
             .dependencies
             .iter()
             .map(|dependency| (dependency.id.clone(), serialize_dep_compact(dependency)))
             .collect(),
     );
-    let unresolved_references = serialize_json_object(
+    let unresolved_references = serialize_json_object_in_order(
         content
             .unresolved_references
             .iter()
@@ -84,7 +84,7 @@ fn serialize_compact(content: &ModelContent) -> String {
             })
             .collect(),
     );
-    let optistruct_items = serialize_json_object(
+    let optistruct_items = serialize_json_object_in_order(
         content
             .optistruct_items
             .iter()
@@ -96,7 +96,7 @@ fn serialize_compact(content: &ModelContent) -> String {
             })
             .collect(),
     );
-    let optistruct_collectors = serialize_json_object(
+    let optistruct_collectors = serialize_json_object_in_order(
         content
             .optistruct_collectors
             .iter()
@@ -108,7 +108,7 @@ fn serialize_compact(content: &ModelContent) -> String {
             })
             .collect(),
     );
-    let optistruct_file_summaries = serialize_json_object(
+    let optistruct_file_summaries = serialize_json_object_in_order(
         content
             .optistruct_file_summaries
             .iter()
@@ -120,7 +120,7 @@ fn serialize_compact(content: &ModelContent) -> String {
             })
             .collect(),
     );
-    let optistruct_model_summaries = serialize_json_object(
+    let optistruct_model_summaries = serialize_json_object_in_order(
         content
             .optistruct_model_summaries
             .iter()
@@ -132,7 +132,7 @@ fn serialize_compact(content: &ModelContent) -> String {
             })
             .collect(),
     );
-    let models = serialize_json_object(
+    let models = serialize_json_object_in_order(
         content
             .models
             .iter()
@@ -170,6 +170,10 @@ fn serialize_compact(content: &ModelContent) -> String {
 
 fn serialize_json_object(mut fields: Vec<(String, String)>) -> String {
     fields.sort_by(|left, right| left.0.cmp(&right.0));
+    serialize_json_object_in_order(fields)
+}
+
+fn serialize_json_object_in_order(fields: Vec<(String, String)>) -> String {
     let fields = fields
         .into_iter()
         .map(|(key, value)| format!("{}:{value}", serialize_json_string(&key)))
@@ -578,7 +582,7 @@ fn serialize_json_guide_compact() -> String {
 \"directories, files, dependencies, unresolved_references, optistruct_items, optistruct_collectors, optistruct_file_summaries, optistruct_model_summaries y models son objetos indexados por id\",\
 \"optistruct_file_summaries y optistruct_model_summaries conservan el campo id; card_counts es un objeto indexado por card_name\",\
 \"unresolved_references contiene objetos con id, file_id y reference\",\
-\"optistruct_items contiene el contenido leído de cada archivo (Comment/Text/Card); grid_internal_ids conserva los internal IDs de GRID en orden de conectividad y quality aparece en CQUAD4/CTRIA3 cuando sus GRID se resuelven en coordenadas básicas\",\
+\"los objetos indexados por internal ID conservan el orden de sus colecciones fuente; optistruct_items conserva el orden de lectura del archivo; grid_internal_ids conserva los internal IDs de GRID en orden de conectividad y quality aparece en CQUAD4/CTRIA3 cuando sus GRID se resuelven en coordenadas básicas\",\
 \"optistruct_collectors agrupa collectors COMP por modelo; line_definition señala HMNAME, line_instance señala HMMOVE y line_population señala las líneas HMMOVE donde aparecen los IDs/rangos miembro; item_ids referencia las tarjetas miembro en optistruct_items\",\
 \"optistruct_file_summaries resume conteos por archivo\",\
 \"optistruct_model_summaries resume conteos agregados por modelo\"\
@@ -1300,7 +1304,97 @@ mod tests {
         assert!(
             json.contains("\"models\":{\"model-1\":{\"file_ids\":[\"file-1\"],\"id\":\"model-1\"")
         );
-        assert!(json.contains("\"schema_version\":\"2.0.7\""));
+        assert!(json.contains("\"schema_version\":\"2.0.9\""));
+    }
+
+    #[test]
+    fn id_keyed_collection_keys_preserve_source_order() {
+        let mut content = sample_content();
+
+        let mut first_directory = content.directories[0].clone();
+        first_directory.id = "id-z".to_string();
+        let mut second_directory = first_directory.clone();
+        second_directory.id = "id-a".to_string();
+        content.directories = vec![first_directory, second_directory];
+
+        let mut first_file = content.files[0].clone();
+        first_file.id = "id-z".to_string();
+        let mut second_file = first_file.clone();
+        second_file.id = "id-a".to_string();
+        content.files = vec![first_file, second_file];
+
+        let mut first_dependency = content.dependencies[0].clone();
+        first_dependency.id = "id-z".to_string();
+        let mut second_dependency = first_dependency.clone();
+        second_dependency.id = "id-a".to_string();
+        content.dependencies = vec![first_dependency, second_dependency];
+
+        let mut first_reference = content.unresolved_references[0].clone();
+        first_reference.id = "id-z".to_string();
+        let mut second_reference = first_reference.clone();
+        second_reference.id = "id-a".to_string();
+        content.unresolved_references = vec![first_reference, second_reference];
+
+        let OptiStructItem::Card(original_item) = &content.optistruct_items[0] else {
+            panic!("sample card should exist");
+        };
+        let mut first_item = original_item.clone();
+        first_item.id = "id-z".to_string();
+        let mut second_item = first_item.clone();
+        second_item.id = "id-a".to_string();
+        content.optistruct_items = vec![
+            OptiStructItem::Card(first_item),
+            OptiStructItem::Card(second_item),
+        ];
+
+        let mut first_collector = content.optistruct_collectors[0].clone();
+        first_collector.id = "id-z".to_string();
+        let mut second_collector = first_collector.clone();
+        second_collector.id = "id-a".to_string();
+        content.optistruct_collectors = vec![first_collector, second_collector];
+
+        let mut first_file_summary = content.optistruct_file_summaries[0].clone();
+        first_file_summary.file_id = "id-z".to_string();
+        let mut second_file_summary = first_file_summary.clone();
+        second_file_summary.file_id = "id-a".to_string();
+        content.optistruct_file_summaries = vec![first_file_summary, second_file_summary];
+
+        let mut first_model_summary = content.optistruct_model_summaries[0].clone();
+        first_model_summary.model_id = "id-z".to_string();
+        let mut second_model_summary = first_model_summary.clone();
+        second_model_summary.model_id = "id-a".to_string();
+        content.optistruct_model_summaries = vec![first_model_summary, second_model_summary];
+
+        let mut first_model = content.models[0].clone();
+        first_model.id = "id-z".to_string();
+        let mut second_model = first_model.clone();
+        second_model.id = "id-a".to_string();
+        content.models = vec![first_model, second_model];
+
+        for json in [
+            serialize_compact(&content),
+            super::serialize_pretty(&content),
+        ] {
+            for collection in [
+                "directories",
+                "files",
+                "dependencies",
+                "unresolved_references",
+                "optistruct_items",
+                "optistruct_collectors",
+                "optistruct_file_summaries",
+                "optistruct_model_summaries",
+                "models",
+            ] {
+                let member = format!("\"{collection}\":");
+                let collection_start = json
+                    .find(&member)
+                    .unwrap_or_else(|| panic!("{collection} should be serialized"));
+                let collection_keys = object_keys(&json[collection_start + member.len()..]);
+
+                assert_eq!(collection_keys, ["id-z", "id-a"], "{collection}");
+            }
+        }
     }
 
     #[test]
@@ -1513,7 +1607,7 @@ mod tests {
 
     #[test]
     fn schema_version_is_reviewed_with_contract_marker() {
-        let approved_versions = [("2.0.7", SCHEMA_CONTRACT_MARKER)];
+        let approved_versions = [("2.0.9", SCHEMA_CONTRACT_MARKER)];
         assert!(
             approved_versions
                 .iter()
