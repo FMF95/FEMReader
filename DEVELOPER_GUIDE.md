@@ -63,13 +63,11 @@ La meta es poder ampliar reglas de parsing/solver y salidas sin duplicar lógica
 
 ### Calidad geométrica OptiStruct
 
-Las tarjetas CQUAD4 y CTRIA3 reciben `quality` junto a `card_name` cuando todos sus GRID tienen coordenadas válidas en el sistema básico (CP=0) y la geometría no es degenerada. CQUAD4 informa `aspect_ratio` (arista máxima/mínima), `warpage` (ángulo entre las normales de las dos mitades divididas por G1-G3), `skew` (máxima desviación del ángulo ideal de 90 grados) y ángulos mínimo/máximo. CTRIA3 informa `aspect_ratio` (arista máxima al cuadrado dividida por dos veces el área), `skew` (máxima desviación de 60 grados) y ángulos mínimo/máximo. Los ángulos y la warpage se expresan en grados.
+Las tarjetas CQUAD4 y CTRIA3 reciben `quality` junto a `card_name` cuando todos sus GRID tienen coordenadas válidas en el sistema básico (CP=0) y la geometría no es degenerada. CQUAD4 informa `aspect_ratio` (arista máxima/mínima), `jacobian` (mínimo/máximo determinante en las cuatro esquinas del mapeo bilineal), `taper` (1 menos la razón entre el área de triángulo de esquina mínima y la mitad del área del quad), `chordal_deviation`, `warpage` (ángulo entre las normales de las dos mitades divididas por G1-G3), `skew` (máxima desviación del ángulo ideal de 90 grados) y ángulos mínimo/máximo. Como no se dispone de la superficie CAD asociada, `chordal_deviation` es un proxy: la máxima distancia de los puntos medios de las aristas al plano de G1-G2-G3; se expresa en unidades del modelo. CTRIA3 informa `aspect_ratio` (arista máxima al cuadrado dividida por dos veces el área), `jacobian` (1 para el mapeo lineal), `taper` (0), `chordal_deviation` (0 para sus aristas rectas), `skew` (máxima desviación de 60 grados) y ángulos mínimo/máximo. Jacobian y taper son adimensionales; los ángulos y la warpage se expresan en grados.
 
 Las tarjetas CQUAD4, CTRIA3, CBUSH, RBE2 y RBE3 también reciben `grid_internal_ids`, una lista alineada con el orden de conectividad de la tarjeta y con los IDs internos (`OptiStructCardItem.id`) de sus GRID. Se construye un índice inverso por modelo para no buscar cada GRID recorriendo todas las tarjetas; referencias ausentes o ambiguas se serializan como `null`. En RBE3 se incluye la lista solo cuando sus grupos de nodos se pueden interpretar sin ambigüedad.
 
 Los config IDs excluidos por los scripts son 1 Mass, 2 Plot, 3 Weld, 5 Rigid, 21 Spring, 22 Joint, 55 Rigidlink, 56 RBE3, 60 Bar2, 61 Rod, 63 Bar3, 70 Gap, 123 Main3, 124 Main4, 133 Secondary3, 134 Secondary4 y 135 Secondary1. No incluyen 103 Tria3 (CTRIA3) ni 104 Quad4 (CQUAD4).
-
-No se emiten aún `jacobian`, `chordal_deviation` ni `taper`: los scripts de referencia delegan esas convenciones a la API de HyperMesh y no definen sus fórmulas.
 
 Las claves de los objetos JSON se ordenan alfabéticamente; se conserva el orden previo dentro de `attributes` de las tarjetas.
 

@@ -214,6 +214,9 @@ fn quad_quality(points: [Point3; 4]) -> Option<ElementQuality> {
     let warpage = angle_between(first_normal, second_normal)?;
     let quality = ElementQuality {
         aspect_ratio: max_edge / min_edge,
+        chordal_deviation: quad_chordal_deviation(points)?,
+        jacobian: quad_jacobian(points)?,
+        taper: quad_taper(points)?,
         warpage: Some(warpage),
         skew: angles
             .iter()
@@ -248,6 +251,9 @@ fn tria_quality(points: [Point3; 3]) -> Option<ElementQuality> {
     ];
     let quality = ElementQuality {
         aspect_ratio: max_edge * max_edge / (2.0 * area),
+        chordal_deviation: 0.0,
+        jacobian: 1.0,
+        taper: 0.0,
         warpage: None,
         skew: angles
             .iter()
@@ -262,10 +268,107 @@ fn tria_quality(points: [Point3; 3]) -> Option<ElementQuality> {
 
 fn quality_is_finite(quality: &ElementQuality) -> bool {
     quality.aspect_ratio.is_finite()
+        && quality.chordal_deviation.is_finite()
+        && quality.jacobian.is_finite()
+        && quality.taper.is_finite()
         && quality.warpage.is_none_or(f64::is_finite)
         && quality.skew.is_finite()
         && quality.min_angle.is_finite()
         && quality.max_angle.is_finite()
+}
+
+fn quad_jacobian(points: [Point3; 4]) -> Option<f64> {
+    let first_normal = cross(
+        subtract(points[1], points[0]),
+        subtract(points[2], points[0]),
+    );
+    let second_normal = cross(
+        subtract(points[2], points[0]),
+        subtract(points[3], points[0]),
+    );
+    let reference_normal = normalize([
+        first_normal[0] + second_normal[0],
+        first_normal[1] + second_normal[1],
+        first_normal[2] + second_normal[2],
+    ])?;
+    let corner_coordinates = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
+    let determinants = corner_coordinates.map(|(xi, eta)| {
+        let d_xi = scale(
+            add(
+                scale(subtract(points[1], points[0]), 1.0 - eta),
+                scale(subtract(points[2], points[3]), 1.0 + eta),
+            ),
+            0.25,
+        );
+        let d_eta = scale(
+            add(
+                scale(subtract(points[3], points[0]), 1.0 - xi),
+                scale(subtract(points[2], points[1]), 1.0 + xi),
+            ),
+            0.25,
+        );
+        dot(cross(d_xi, d_eta), reference_normal)
+    });
+    if determinants.iter().any(|value| !value.is_finite()) {
+        return None;
+    }
+
+    let max_determinant = determinants.iter().copied().reduce(f64::max)?;
+    let min_determinant = determinants.iter().copied().reduce(f64::min)?;
+    if max_determinant <= 0.0 || min_determinant <= 0.0 {
+        return Some(0.0);
+    }
+    Some((min_determinant / max_determinant).clamp(0.0, 1.0))
+}
+
+fn quad_chordal_deviation(points: [Point3; 4]) -> Option<f64> {
+    let plane_normal = normalize(cross(
+        subtract(points[1], points[0]),
+        subtract(points[2], points[0]),
+    ))?;
+    let edge_midpoints = [
+        midpoint(points[0], points[1]),
+        midpoint(points[1], points[2]),
+        midpoint(points[2], points[3]),
+        midpoint(points[3], points[0]),
+    ];
+    edge_midpoints
+        .iter()
+        .map(|midpoint| dot(subtract(*midpoint, points[0]), plane_normal).abs())
+        .reduce(f64::max)
+}
+
+fn quad_taper(points: [Point3; 4]) -> Option<f64> {
+    let quad_area = triangle_area(points[0], points[1], points[2])
+        + triangle_area(points[0], points[2], points[3]);
+    if quad_area <= 0.0 || !quad_area.is_finite() {
+        return None;
+    }
+
+    let corner_areas = [
+        triangle_area(points[0], points[1], points[3]),
+        triangle_area(points[1], points[2], points[0]),
+        triangle_area(points[2], points[3], points[1]),
+        triangle_area(points[3], points[0], points[2]),
+    ];
+    let min_corner_area = corner_areas.iter().copied().reduce(f64::min)?;
+    Some((1.0 - min_corner_area / (quad_area / 2.0)).clamp(0.0, 1.0))
+}
+
+fn triangle_area(first: Point3, second: Point3, third: Point3) -> f64 {
+    norm(cross(subtract(second, first), subtract(third, first))) / 2.0
+}
+
+fn midpoint(first: Point3, second: Point3) -> Point3 {
+    scale(add(first, second), 0.5)
+}
+
+fn normalize(point: Point3) -> Option<Point3> {
+    let magnitude = norm(point);
+    if magnitude <= 0.0 || !magnitude.is_finite() {
+        return None;
+    }
+    Some(scale(point, 1.0 / magnitude))
 }
 
 fn angle_at(vertex: Point3, first: Point3, second: Point3) -> Option<f64> {
@@ -295,6 +398,18 @@ fn subtract(first: Point3, second: Point3) -> Point3 {
         first[1] - second[1],
         first[2] - second[2],
     ]
+}
+
+fn add(first: Point3, second: Point3) -> Point3 {
+    [
+        first[0] + second[0],
+        first[1] + second[1],
+        first[2] + second[2],
+    ]
+}
+
+fn scale(point: Point3, factor: f64) -> Point3 {
+    [point[0] * factor, point[1] * factor, point[2] * factor]
 }
 
 fn dot(first: Point3, second: Point3) -> f64 {
@@ -553,6 +668,32 @@ mod tests {
         assert!((quality.skew - 30.0).abs() < 1e-8);
         assert!((quality.min_angle - 45.0).abs() < 1e-8);
         assert!((quality.max_angle - 90.0).abs() < 1e-8);
+        assert_eq!(quality.jacobian, 1.0);
+        assert_eq!(quality.chordal_deviation, 0.0);
+        assert_eq!(quality.taper, 0.0);
+    }
+
+    #[test]
+    fn computes_quad_jacobian_taper_and_chordal_proxy() {
+        let trapezoid = super::quad_quality([
+            [0.0, 0.0, 0.0],
+            [2.0, 0.0, 0.0],
+            [1.5, 1.0, 0.0],
+            [0.0, 1.0, 0.0],
+        ])
+        .expect("trapezoid quality should be calculable");
+        assert!((trapezoid.jacobian - 0.75).abs() < 1e-12);
+        assert!((trapezoid.taper - (1.0 / 7.0)).abs() < 1e-12);
+        assert_eq!(trapezoid.chordal_deviation, 0.0);
+
+        let warped_quad = super::quad_quality([
+            [0.0, 0.0, 0.0],
+            [2.0, 0.0, 0.0],
+            [2.0, 1.0, 1.0],
+            [0.0, 1.0, 0.0],
+        ])
+        .expect("warped quad quality should be calculable");
+        assert!(warped_quad.chordal_deviation > 0.0);
     }
 
     #[test]

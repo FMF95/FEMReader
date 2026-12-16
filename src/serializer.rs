@@ -29,7 +29,8 @@ impl Serializer for JsonSerializer {
 #[cfg(test)]
 const SCHEMA_CONTRACT_MARKER: &str = concat!(
     "card-text-key:text|begin-bulk:no-fields|enddata:no-fields|id-keyed-objects|optistruct-collectors:COMP-HMMOVE-source-lines|",
-    "card-counts:object|unresolved-reference-entities|optistruct-card-quality:CQUAD4-CTRIA3|grid-internal-ids:element-connectivity|alphabetical-json-fields"
+    "card-counts:object|unresolved-reference-entities|optistruct-card-quality:CQUAD4-CTRIA3|grid-internal-ids:element-connectivity|",
+    "element-quality:jacobian-chordal-deviation-taper|alphabetical-json-fields"
 );
 
 #[cfg(test)]
@@ -323,9 +324,15 @@ fn serialize_optistruct_card_compact(card: &OptiStructCardItem) -> String {
 fn serialize_element_quality(quality: &ElementQuality) -> String {
     let mut fields = vec![
         ("aspect_ratio".to_string(), quality.aspect_ratio.to_string()),
+        (
+            "chordal_deviation".to_string(),
+            quality.chordal_deviation.to_string(),
+        ),
+        ("jacobian".to_string(), quality.jacobian.to_string()),
         ("max_angle".to_string(), quality.max_angle.to_string()),
         ("min_angle".to_string(), quality.min_angle.to_string()),
         ("skew".to_string(), quality.skew.to_string()),
+        ("taper".to_string(), quality.taper.to_string()),
     ];
     if let Some(warpage) = quality.warpage {
         fields.push(("warpage".to_string(), warpage.to_string()));
@@ -1293,7 +1300,7 @@ mod tests {
         assert!(
             json.contains("\"models\":{\"model-1\":{\"file_ids\":[\"file-1\"],\"id\":\"model-1\"")
         );
-        assert!(json.contains("\"schema_version\":\"2.0.6\""));
+        assert!(json.contains("\"schema_version\":\"2.0.7\""));
     }
 
     #[test]
@@ -1427,6 +1434,9 @@ mod tests {
         ]);
         quad.quality = Some(ElementQuality {
             aspect_ratio: 1.5,
+            chordal_deviation: 0.0,
+            jacobian: 1.0,
+            taper: 0.0,
             warpage: Some(0.0),
             skew: 0.0,
             min_angle: 90.0,
@@ -1461,7 +1471,7 @@ mod tests {
                 .contains("\"grid_internal_ids\":[\"grid-1\",\"grid-2\",\"grid-3\",\"grid-4\"]")
         );
         assert!(quad_json.contains(
-            "\"quality\":{\"aspect_ratio\":1.5,\"max_angle\":90,\"min_angle\":90,\"skew\":0,\"warpage\":0}"
+            "\"quality\":{\"aspect_ratio\":1.5,\"chordal_deviation\":0,\"jacobian\":1,\"max_angle\":90,\"min_angle\":90,\"skew\":0,\"taper\":0,\"warpage\":0}"
         ));
         assert!(!begin_bulk_json.contains("\"quality\":"));
     }
@@ -1503,7 +1513,7 @@ mod tests {
 
     #[test]
     fn schema_version_is_reviewed_with_contract_marker() {
-        let approved_versions = [("2.0.6", SCHEMA_CONTRACT_MARKER)];
+        let approved_versions = [("2.0.7", SCHEMA_CONTRACT_MARKER)];
         assert!(
             approved_versions
                 .iter()
