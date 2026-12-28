@@ -13,7 +13,7 @@ use femreader::model::{
     OptiStructCommentKind, OptiStructItem, SolverKind,
 };
 use femreader::pipeline::ReaderPipeline;
-use femreader::scanner::DefaultFileSystemScanner;
+use femreader::scanner::{DefaultFileSystemScanner, ScanOptions};
 use femreader::serializer::JsonSerializer;
 use femreader::solver::{AbaqusAdapter, NastranAdapter, OptiStructAdapter, SolverAdapter};
 use std::collections::{BTreeMap, HashSet};
@@ -44,6 +44,7 @@ struct FemReaderGuiApp {
     status_message: String,
     error_message: Option<String>,
     delete_cache_after_load: bool,
+    ignore_hidden_directories: bool,
     highlight_enabled: bool,
     syntax_highlighting: SolverSyntaxHighlighting,
     visual_text_background: HighlightBackgroundChoice,
@@ -117,6 +118,7 @@ impl FemReaderGuiApp {
             status_message: String::new(),
             error_message: None,
             delete_cache_after_load: true,
+            ignore_hidden_directories: false,
             highlight_enabled: true,
             syntax_highlighting: SolverSyntaxHighlighting::load(),
             visual_text_background: HighlightBackgroundChoice::GuiDefault,
@@ -142,7 +144,11 @@ impl FemReaderGuiApp {
             return;
         }
 
-        match run_pipeline(&input, self.delete_cache_after_load) {
+        match run_pipeline(
+            &input,
+            self.delete_cache_after_load,
+            self.ignore_hidden_directories,
+        ) {
             Ok(content) => {
                 let model_files = content
                     .files
@@ -682,6 +688,10 @@ impl eframe::App for FemReaderGuiApp {
                     &mut self.delete_cache_after_load,
                     "Eliminar cache tras leer (.femreader-cache)",
                 );
+                ui.checkbox(
+                    &mut self.ignore_hidden_directories,
+                    "Ignorar directorios ocultos",
+                );
                 ui.checkbox(&mut self.highlight_enabled, "Activar highlighting");
                 ui.label("Fondo texto visual:");
                 egui::ComboBox::from_id_salt("visual_text_background")
@@ -834,6 +844,7 @@ impl eframe::App for FemReaderGuiApp {
 fn run_pipeline(
     root_directory: &Path,
     delete_cache_after_run: bool,
+    ignore_hidden_directories: bool,
 ) -> Result<ModelContent, String> {
     let mut cache_path = root_directory.to_path_buf();
     cache_path.push(".femreader-cache");
@@ -854,7 +865,13 @@ fn run_pipeline(
     };
 
     let content = pipeline
-        .run(root_directory, &mut cache)
+        .run_with_options(
+            root_directory,
+            &mut cache,
+            ScanOptions {
+                ignore_hidden_directories,
+            },
+        )
         .map_err(|e| format!("Falló la ejecución del lector: {e}"))?;
 
     if delete_cache_after_run {
@@ -1561,5 +1578,6 @@ mod tests {
     fn new_gui_app_enables_delete_cache_by_default() {
         let app = FemReaderGuiApp::new(String::new());
         assert!(app.delete_cache_after_load);
+        assert!(!app.ignore_hidden_directories);
     }
 }

@@ -8,6 +8,11 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[derive(Debug, Default, Clone, Copy)]
+pub struct ScanOptions {
+    pub ignore_hidden_directories: bool,
+}
+
 #[derive(Debug, Clone)]
 pub struct ScanResult {
     pub root_directory: PathBuf,
@@ -17,6 +22,15 @@ pub struct ScanResult {
 
 pub trait FileSystemScanner {
     fn scan(&self, root_directory: &Path, cache: &mut IncrementalCache) -> io::Result<ScanResult>;
+
+    fn scan_with_options(
+        &self,
+        root_directory: &Path,
+        cache: &mut IncrementalCache,
+        _options: ScanOptions,
+    ) -> io::Result<ScanResult> {
+        self.scan(root_directory, cache)
+    }
 }
 
 #[derive(Debug, Default)]
@@ -24,6 +38,15 @@ pub struct DefaultFileSystemScanner;
 
 impl FileSystemScanner for DefaultFileSystemScanner {
     fn scan(&self, root_directory: &Path, cache: &mut IncrementalCache) -> io::Result<ScanResult> {
+        self.scan_with_options(root_directory, cache, ScanOptions::default())
+    }
+
+    fn scan_with_options(
+        &self,
+        root_directory: &Path,
+        cache: &mut IncrementalCache,
+        options: ScanOptions,
+    ) -> io::Result<ScanResult> {
         let canonical_root = fs::canonicalize(root_directory)?;
         let mut directories = Vec::new();
         let mut files = Vec::new();
@@ -46,6 +69,9 @@ impl FileSystemScanner for DefaultFileSystemScanner {
                 let metadata = entry.metadata()?;
 
                 if metadata.is_dir() {
+                    if options.ignore_hidden_directories && is_hidden_directory(&path, &metadata) {
+                        continue;
+                    }
                     queue.push_back(path);
                     continue;
                 }
@@ -97,6 +123,25 @@ impl FileSystemScanner for DefaultFileSystemScanner {
             directories,
             files,
         })
+    }
+}
+
+fn is_hidden_directory(path: &Path, metadata: &fs::Metadata) -> bool {
+    let has_hidden_name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().starts_with('.'))
+        .unwrap_or(false);
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        has_hidden_name || metadata.file_attributes() & 0x2 != 0
+    }
+
+    #[cfg(not(windows))]
+    {
+        let _ = metadata;
+        has_hidden_name
     }
 }
 

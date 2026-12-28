@@ -11,6 +11,7 @@ use femreader::scanner::{DefaultFileSystemScanner, FileSystemScanner};
 use femreader::serializer::JsonSerializer;
 use femreader::solver::{AbaqusAdapter, NastranAdapter, OptiStructAdapter, SolverAdapter};
 use std::collections::HashSet;
+use std::ffi::{CStr, CString};
 use std::fs;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -110,12 +111,65 @@ fn run_reader_supports_pretty_json_output() {
         input_dir: root.clone(),
         pretty: true,
         delete_cache: true,
+        ignore_hidden_directories: false,
     })
     .expect("run reader");
 
     assert!(output.contains("\n  \"schema_version\""));
     assert!(output.trim_start().starts_with('{'));
 
+    fs::remove_dir_all(&root).expect("cleanup temp root");
+}
+
+#[test]
+fn run_reader_can_exclude_hidden_directories() {
+    let root = unique_temp_dir("run_reader_ignore_hidden");
+    let hidden = root.join(".hidden");
+    fs::create_dir_all(&hidden).expect("create hidden directory");
+    fs::write(root.join("visible.fem"), "GRID,1").expect("write visible model");
+    fs::write(hidden.join("filtered.fem"), "GRID,2").expect("write hidden model");
+
+    let output = run_reader(&ReaderRunConfig {
+        input_dir: root.clone(),
+        pretty: false,
+        delete_cache: true,
+        ignore_hidden_directories: true,
+    })
+    .expect("run reader excluding hidden directories");
+
+    assert!(output.contains("visible.fem"));
+    assert!(!output.contains("filtered.fem"));
+
+    fs::remove_dir_all(&root).expect("cleanup temp root");
+}
+
+#[test]
+fn dll_options_can_ignore_hidden_directories() {
+    let root = unique_temp_dir("dll_ignore_hidden");
+    let hidden = root.join(".hidden");
+    fs::create_dir_all(&hidden).expect("create hidden directory");
+    fs::write(root.join("visible.fem"), "GRID,1").expect("write visible model");
+    fs::write(hidden.join("filtered.fem"), "GRID,2").expect("write hidden model");
+    let input_dir = CString::new(root.to_str().expect("UTF-8 temp path")).expect("C string path");
+
+    let result =
+        unsafe { femreader::ffi::femreader_read_models_with_options(input_dir.as_ptr(), 0, 1, 1) };
+    if !result.error.is_null() {
+        let error = unsafe { CStr::from_ptr(result.error) }
+            .to_string_lossy()
+            .into_owned();
+        unsafe { femreader::ffi::femreader_free_string(result.error) };
+        panic!("DLL read failed: {error}");
+    }
+
+    assert!(!result.json.is_null());
+    let output = unsafe { CStr::from_ptr(result.json) }
+        .to_string_lossy()
+        .into_owned();
+    unsafe { femreader::ffi::femreader_free_string(result.json) };
+
+    assert!(output.contains("visible.fem"));
+    assert!(!output.contains("filtered.fem"));
     fs::remove_dir_all(&root).expect("cleanup temp root");
 }
 
@@ -614,6 +668,39 @@ fn ignores_internal_cache_file_from_scan_and_models() {
             .file_ids
             .iter()
             .all(|id| !id.ends_with(".femreader-cache"))
+    }));
+
+    fs::remove_dir_all(&root).expect("cleanup temp root");
+}
+
+#[test]
+fn scanner_can_ignore_hidden_directories_and_their_contents() {
+    let root = unique_temp_dir("ignore_hidden_directories");
+    let hidden = root.join(".hidden");
+    fs::create_dir_all(hidden.join("nested")).expect("create hidden directory");
+    fs::write(root.join("visible.fem"), "GRID,1").expect("write visible model");
+    fs::write(hidden.join("nested/hidden.fem"), "GRID,2").expect("write hidden model");
+
+    let scanner = DefaultFileSystemScanner;
+    let mut cache = IncrementalCache::default();
+    let included = scanner
+        .scan(&root, &mut cache)
+        .expect("scan without filtering");
+    assert!(included.files.iter().any(|file| file.name == "hidden.fem"));
+
+    let filtered = scanner
+        .scan_with_options(
+            &root,
+            &mut cache,
+            femreader::scanner::ScanOptions {
+                ignore_hidden_directories: true,
+            },
+        )
+        .expect("scan excluding hidden directories");
+    assert_eq!(filtered.files.len(), 1);
+    assert_eq!(filtered.files[0].name, "visible.fem");
+    assert!(filtered.directories.iter().all(|directory| {
+        directory.path.file_name().and_then(|name| name.to_str()) != Some(".hidden")
     }));
 
     fs::remove_dir_all(&root).expect("cleanup temp root");

@@ -18,7 +18,7 @@ La meta es poder ampliar reglas de parsing/solver y salidas sin duplicar lógica
 - `lib.rs`: expone módulos públicos.
 - `main.rs`: entrada CLI.
 - `bin/femreader_gui.rs`: entrada GUI.
-- `scanner.rs`: recorre el filesystem y genera nodos de directorio/archivo.
+- `scanner.rs`: recorre el filesystem y genera nodos de directorio/archivo; `ScanOptions` permite excluir subdirectorios ocultos.
 - `dependency.rs`: detecta referencias (`INCLUDE`, etc.) y construye el grafo solo con archivos de modelo.
 - `assembler.rs`: agrupa archivos conectados en modelos (`Model`).
 - `solver.rs`: trait de adaptadores + implementaciones iniciales (Nastran/OptiStruct/Abaqus).
@@ -35,7 +35,8 @@ La meta es poder ampliar reglas de parsing/solver y salidas sin duplicar lógica
 1. **Scanner** (`DefaultFileSystemScanner`) recorre el árbol de directorios y crea:
    - `directories: Vec<DirectoryNode>`
    - `files: Vec<FileNode>` (con extensión, tamaño, timestamp, estado de cambio y categoría `Model`/`NonModel`)
-   - ignora archivos internos de FEMReader como `.femreader-cache`.
+   - ignora archivos internos de FEMReader como `.femreader-cache`;
+   - con `ignore_hidden_directories`, no agrega los directorios ocultos ni desciende a sus subárboles.
    - genera IDs únicos determinísticos para `DirectoryNode.id` y `FileNode.id` (hash estable sin prefijos visibles).
 2. **DependencyResolver** (`DefaultDependencyResolver`) hace:
    - detección de solver por directorio;
@@ -210,6 +211,7 @@ La GUI está implementada con `eframe/egui` y reutiliza el mismo pipeline:
 - en tarjetas, muestra campos con nombre semántico (`SID`, `PID`, `X1`, etc.);
 - muestra resumen OptiStruct por archivo (y totales de modelo) para inspección rápida de conteos;
 - permite borrar la cache tras la carga.
+- permite ignorar directorios ocultos al escanear (desactivado por defecto).
 
 Diseño actual: visor de inspección y depuración. No modifica archivos del modelo.
 
@@ -236,6 +238,7 @@ Los tests de integración están en `tests/integration_reader.rs` y cubren:
 - generación de `optistruct_model_summaries` por modelo.
 - check de cobertura de líneas no vacías (`line_coverage_ok`) por archivo y modelo.
 - ignorar `.femreader-cache` como entrada de modelo.
+- excluir subárboles ocultos cuando se activa `ScanOptions::ignore_hidden_directories`.
 
 `src/optistruct.rs` incluye tests unitarios del parser de tarjetas y comentarios.
 `src/highlighting.rs` incluye tests unitarios de lectura XML y clasificación (`keyword`, `operator`, `comment`).

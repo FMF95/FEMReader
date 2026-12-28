@@ -2,7 +2,7 @@ use crate::assembler::DefaultModelAssembler;
 use crate::cache::IncrementalCache;
 use crate::dependency::DefaultDependencyResolver;
 use crate::pipeline::ReaderPipeline;
-use crate::scanner::DefaultFileSystemScanner;
+use crate::scanner::{DefaultFileSystemScanner, ScanOptions};
 use crate::serializer::JsonSerializer;
 use crate::solver::{AbaqusAdapter, NastranAdapter, OptiStructAdapter, SolverAdapter};
 use std::path::PathBuf;
@@ -11,6 +11,7 @@ pub struct ReaderRunConfig {
     pub input_dir: PathBuf,
     pub pretty: bool,
     pub delete_cache: bool,
+    pub ignore_hidden_directories: bool,
 }
 
 pub fn run_reader(config: &ReaderRunConfig) -> Result<String, String> {
@@ -41,7 +42,14 @@ pub fn run_reader(config: &ReaderRunConfig) -> Result<String, String> {
     };
 
     let output = pipeline
-        .run_and_serialize(&config.input_dir, &mut cache, config.pretty)
+        .run_and_serialize_with_options(
+            &config.input_dir,
+            &mut cache,
+            config.pretty,
+            ScanOptions {
+                ignore_hidden_directories: config.ignore_hidden_directories,
+            },
+        )
         .map_err(|e| format!("Reader execution failed: {e}"))?;
 
     if config.delete_cache {

@@ -23,6 +23,7 @@ fn run() -> Result<(), String> {
     let mut output_file: Option<PathBuf> = None;
     let mut pretty = false;
     let mut delete_cache = false;
+    let mut ignore_hidden_directories = false;
 
     let mut index = 2;
     while index < args.len() {
@@ -42,6 +43,10 @@ fn run() -> Result<(), String> {
                 delete_cache = true;
                 index += 1;
             }
+            "--ignore-hidden-directories" => {
+                ignore_hidden_directories = true;
+                index += 1;
+            }
             unknown => {
                 return Err(format!("Unknown argument: {unknown}"));
             }
@@ -52,6 +57,7 @@ fn run() -> Result<(), String> {
         input_dir,
         pretty,
         delete_cache,
+        ignore_hidden_directories,
     })?;
 
     if let Some(path) = output_file {
@@ -65,11 +71,14 @@ fn run() -> Result<(), String> {
 }
 
 fn print_help() {
-    println!("femreader <input_directory> [--output <output_file>] [--pretty] [--delete-cache]");
+    println!(
+        "femreader <input_directory> [--output <output_file>] [--pretty] [--delete-cache] [--ignore-hidden-directories]"
+    );
     println!("  <input_directory>   Root directory to scan");
     println!("  --output <file>     Write serialized model to a file");
     println!("  --pretty            Pretty-print JSON output");
     println!("  --delete-cache      Remove .femreader-cache after reading models");
+    println!("  --ignore-hidden-directories  Skip hidden directories and their contents");
     println!(
         "  GUI                 cargo run --features gui --bin femreader_gui -- <input_directory>"
     );

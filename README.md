@@ -6,6 +6,7 @@ Lector de modelos FEM en Rust, orientado a escaneo rápido, resolución de depen
 
 - **Core library** para escaneo de archivos, resolución de referencias y ensamblado de modelos.
 - **CLI** para procesar un directorio y exportar JSON versionado.
+- **Filtro opcional de directorios ocultos** en CLI y GUI para excluir sus archivos y subárboles.
 - **Cache incremental oculto** (`.femreader-cache`) para evitar reprocesar archivos no modificados (se ignora como entrada de modelo).
 - **GUI de escritorio** para visualizar modelos, archivos y dependencias.
 - **Clasificación de archivos**: `Model` (participa en dependencias/modelos) y `NonModel` (se escanea pero no se procesa en el grafo FEM).
@@ -60,6 +61,14 @@ Eliminar la cache después de leer (modo efímero):
 cargo run -- /ruta/absoluta/a/modelos --delete-cache
 ```
 
+Ignorar directorios ocultos y todo su contenido:
+
+```bash
+cargo run -- /ruta/absoluta/a/modelos --ignore-hidden-directories
+```
+
+En Windows se consideran ocultos los directorios con el atributo Hidden o con nombre iniciado por punto; en otros sistemas, los que empiezan por punto. La raíz seleccionada explícitamente siempre se procesa.
+
 ### Uso de `.femreader-cache`
 
 - Guarda por archivo el `path`, fecha de modificación y tamaño para detectar cambios incrementales.
@@ -78,6 +87,7 @@ cargo run --features gui --bin femreader_gui -- /ruta/absoluta/a/modelos
 En la GUI puedes:
 
 - Cargar un directorio de modelos.
+- Activar **Ignorar directorios ocultos** para excluir del resultado sus subdirectorios y archivos, sin procesar referencias definidas en ellos.
 - Ver resumen de directorios, archivos de modelo, archivos no modelo, dependencias y referencias sin resolver.
 - Seleccionar cada modelo y revisar sus archivos, solver detectado y relaciones de dependencia.
 - Ver el listado de archivos `NonModel` (escaneados pero fuera del grafo de modelos FEM).

@@ -2,7 +2,7 @@ use crate::assembler::ModelAssembler;
 use crate::cache::IncrementalCache;
 use crate::dependency::DependencyResolver;
 use crate::model::ModelContent;
-use crate::scanner::FileSystemScanner;
+use crate::scanner::{FileSystemScanner, ScanOptions};
 use crate::serializer::Serializer;
 use std::io;
 use std::path::Path;
@@ -32,7 +32,18 @@ where
         root_directory: &Path,
         cache: &mut IncrementalCache,
     ) -> io::Result<ModelContent> {
-        let scan_result = self.scanner.scan(root_directory, cache)?;
+        self.run_with_options(root_directory, cache, ScanOptions::default())
+    }
+
+    pub fn run_with_options(
+        &self,
+        root_directory: &Path,
+        cache: &mut IncrementalCache,
+        options: ScanOptions,
+    ) -> io::Result<ModelContent> {
+        let scan_result = self
+            .scanner
+            .scan_with_options(root_directory, cache, options)?;
         let graph = self.dependency_resolver.resolve(&scan_result);
         Ok(self.model_assembler.assemble(&scan_result, &graph))
     }
@@ -44,6 +55,17 @@ where
         pretty: bool,
     ) -> io::Result<String> {
         let model = self.run(root_directory, cache)?;
+        Ok(self.serializer.serialize(&model, pretty))
+    }
+
+    pub fn run_and_serialize_with_options(
+        &self,
+        root_directory: &Path,
+        cache: &mut IncrementalCache,
+        pretty: bool,
+        options: ScanOptions,
+    ) -> io::Result<String> {
+        let model = self.run_with_options(root_directory, cache, options)?;
         Ok(self.serializer.serialize(&model, pretty))
     }
 }

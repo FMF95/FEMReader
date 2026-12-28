@@ -34,10 +34,33 @@ fn into_c_string_ptr(value: String) -> *mut c_char {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn femreader_read_models(
+/// # Safety
+/// `input_dir` must point to a valid, NUL-terminated C string for the duration of the call.
+pub unsafe extern "C" fn femreader_read_models(
     input_dir: *const c_char,
     pretty: u8,
     delete_cache: u8,
+) -> FemreaderResult {
+    unsafe { read_models(input_dir, pretty, delete_cache, 0) }
+}
+
+#[unsafe(no_mangle)]
+/// # Safety
+/// `input_dir` must point to a valid, NUL-terminated C string for the duration of the call.
+pub unsafe extern "C" fn femreader_read_models_with_options(
+    input_dir: *const c_char,
+    pretty: u8,
+    delete_cache: u8,
+    ignore_hidden_directories: u8,
+) -> FemreaderResult {
+    unsafe { read_models(input_dir, pretty, delete_cache, ignore_hidden_directories) }
+}
+
+unsafe fn read_models(
+    input_dir: *const c_char,
+    pretty: u8,
+    delete_cache: u8,
+    ignore_hidden_directories: u8,
 ) -> FemreaderResult {
     if input_dir.is_null() {
         return FemreaderResult::error("input_dir pointer is null".to_string());
@@ -50,9 +73,7 @@ pub extern "C" fn femreader_read_models(
     let input_dir = match input_dir.to_str() {
         Ok(value) => value,
         Err(_) => {
-            return FemreaderResult::error(
-                "input_dir must be a valid UTF-8 absolute path".to_string(),
-            );
+            return FemreaderResult::error("input_dir must be a valid UTF-8 path".to_string());
         }
     };
 
@@ -60,6 +81,7 @@ pub extern "C" fn femreader_read_models(
         input_dir: PathBuf::from(input_dir),
         pretty: pretty != 0,
         delete_cache: delete_cache != 0,
+        ignore_hidden_directories: ignore_hidden_directories != 0,
     };
 
     match run_reader(&config) {
@@ -69,7 +91,9 @@ pub extern "C" fn femreader_read_models(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn femreader_free_string(ptr: *mut c_char) {
+/// # Safety
+/// A non-null pointer must be one returned by this library and must not be freed more than once.
+pub unsafe extern "C" fn femreader_free_string(ptr: *mut c_char) {
     if ptr.is_null() {
         return;
     }
